@@ -35,3 +35,11 @@
 .invoiceCard.unpaid .customerFinanceMeta b{color:#ffd479}
 @media(max-width:800px){.financeSummary{grid-template-columns:1fr 1fr}.customerFinanceList{grid-template-columns:1fr}}
 @media(max-width:560px){.financeSummary{grid-template-columns:1fr 1fr}.financeSummary article:first-child{grid-column:auto}.customerFinanceTop strong{font-size:18px}.customerFinanceHint{display:none}.customerFinanceMeta{align-items:flex-start;flex-direction:column}.customerFinanceMeta button{width:100%}}
+
+.customerHistoryList{display:grid;gap:10px}
+.customerHistoryCard{display:grid;grid-template-columns:130px 1fr auto;gap:16px;align-items:center;background:#0d1319;border:1px solid #39444d;border-left:3px solid #39a96b;padding:15px 18px}
+.customerHistoryDate small{display:block;color:#7f8d97;font-size:7px;font-weight:900;letter-spacing:.1em}
+.customerHistoryDate b{display:block;margin-top:4px;font-size:10px;color:#dce5ea}
+.customerHistoryJob{display:flex;align-items:center;gap:12px}.customerHistoryJob .regPlate{font-size:9px;padding:6px 8px}.customerHistoryJob h3{font-size:12px;margin:0 0 3px}.customerHistoryJob p{margin:0;color:#8e9aa3;font-size:8px;line-height:1.4}
+.customerHistoryCard>strong{font-size:15px;white-space:nowrap}
+@media(max-width:650px){.customerHistoryCard{grid-template-columns:1fr auto;gap:10px}.customerHistoryDate{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.customerHistoryDate b{margin:0}.customerHistoryJob{align-items:flex-start}.customerHistoryCard>strong{align-self:start}}
