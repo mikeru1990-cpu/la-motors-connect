@@ -44,8 +44,8 @@ export default function BookingInbox(){
   }catch(e:any){setMessage(e?.message||'Could not confirm this booking.')}finally{setWorking('')}
  }
 
- const counts={pending:bookings.filter(b=>b.status==='pending').length,confirmed:bookings.filter(b=>b.status==='confirmed').length,cancelled:bookings.filter(b=>b.status==='cancelled').length};
- const shown=bookings.filter(b=>filter==='all'||b.status===filter);
+ const workshopBookings=bookings.filter(b=>!(b.service==='Vehicle Viewing'||/part exchange|part-exchange|px\\b/i.test(b.notes||'')));const counts={pending:workshopBookings.filter(b=>b.status==='pending').length,confirmed:workshopBookings.filter(b=>b.status==='confirmed').length,cancelled:workshopBookings.filter(b=>b.status==='cancelled').length};
+ const shown=workshopBookings.filter(b=>filter==='all'||b.status===filter);
 
  if(!ready)return <main className="dashLoading">Loading booking inbox…</main>;
  if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff sign-in required</h1><p>Customer booking requests are private.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
@@ -60,7 +60,7 @@ export default function BookingInbox(){
    <button className={filter==='pending'?'active':''} onClick={()=>setFilter('pending')}><b>{counts.pending}</b><span>New</span></button>
    <button className={filter==='confirmed'?'active':''} onClick={()=>setFilter('confirmed')}><b>{counts.confirmed}</b><span>Confirmed</span></button>
    <button className={filter==='cancelled'?'active':''} onClick={()=>setFilter('cancelled')}><b>{counts.cancelled}</b><span>Cancelled</span></button>
-   <button className={filter==='all'?'active':''} onClick={()=>setFilter('all')}><b>{bookings.length}</b><span>All</span></button>
+   <button className={filter==='all'?'active':''} onClick={()=>setFilter('all')}><b>{workshopBookings.length}</b><span>All</span></button>
   </section>
   <section className="bookingInboxList">
    {shown.length===0?<div className="workshopEmpty">No booking requests in this view.</div>:shown.map(b=>{
