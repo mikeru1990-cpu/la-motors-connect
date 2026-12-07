@@ -2,7 +2,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {useParams} from 'next/navigation';
-import {getBrowserSupabase} from '../../../../../lib/supabase-browser';
+import {getBrowserSupabase} from '../../../../../../lib/supabase-browser';
 
 type Doc={id:string;job_id:string|null;customer_name:string;phone:string|null;registration:string;vehicle:string;description:string;amount:number;status:string;created_at:string;valid_until?:string|null;due_date?:string|null;invoice_number?:number};
 
