@@ -76,6 +76,7 @@ export default function Reminders(){
 
   const now=Date.now();
   for(const b of bookings){
+   if(b.service==='Vehicle Viewing'||/part exchange|part-exchange|px\\b/i.test((b as any).notes||''))continue;
    const age=Math.floor((now-new Date(b.created_at).getTime())/DAY);
    if(age>=1)list.push({id:`booking-${b.id}`,kind:'Booking',name:b.customer_name,phone:b.phone,registration:b.registration.trim().toUpperCase(),vehicle:b.vehicle||'vehicle',date:b.preferred_date,priority:age>=3?0:1,reason:`Waiting ${age} day${age===1?'':'s'} for review`,message:`Hi ${b.customer_name}, it's Liam from L.A Motors Stroud. I'm following up on your ${b.service} request for ${b.registration}. I'll confirm a suitable date with you as soon as possible. Thanks, Liam.`});
   }
