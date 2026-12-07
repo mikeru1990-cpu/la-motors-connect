@@ -21,7 +21,7 @@ export default function PartsStock(){
   const[p,m,j]=await Promise.all([
    supabase.from('inventory_parts').select('*').eq('active',true).order('name',{ascending:true}),
    supabase.from('inventory_movements').select('*').order('created_at',{ascending:false}).limit(50),
-   supabase.from('job_cards').select('id,registration,customer_name,job_type,status,scheduled_date').not('status','in','(completed,cancelled)').order('scheduled_date',{ascending:true}).limit(200)
+   supabase.from('job_cards').select('id,registration,customer_name,job_type,status,scheduled_date').in('status',['booked','in_progress','waiting_parts','ready']).order('scheduled_date',{ascending:true}).limit(200)
   ]);
   if(p.error){if(p.error.code==='42P01'||/inventory_parts/i.test(p.error.message)){setAvailable(false);setParts([]);setMovements([]);setJobs((j.data||[]) as Job[]);return}setMessage(p.error.message);return}
   setAvailable(true);setParts((p.data||[]) as Part[]);if(!m.error)setMovements((m.data||[]) as Movement[]);if(!j.error)setJobs((j.data||[]) as Job[]);
