@@ -8,6 +8,7 @@ type Invoice={id:string;amount:number;status:string;paid_at:string|null;due_date
 type Quote={id:string;amount:number;status:string;created_at:string};
 type Booking={id:string;service:string;notes:string;status:string;created_at:string};
 type Stock={id:string;status:string;price:number|null;updated_at:string;created_at:string};
+type CostItem={id:string;job_id:string;quantity:number;unit_cost:number;unit_price:number};
 
 function money(v:number){return '£'+Number(v||0).toLocaleString('en-GB',{minimumFractionDigits:0,maximumFractionDigits:0})}
 function isSales(b:Booking){return b.service==='Vehicle Viewing'||/part exchange|part-exchange|px\b/i.test(b.notes||'')}
@@ -18,7 +19,7 @@ function monthLabel(key:string){const d=new Date(key+'-01T12:00:00');return d.to
 
 export default function Performance(){
  const supabase=useMemo(()=>getBrowserSupabase(),[]);
- const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[jobs,setJobs]=useState<Job[]>([]),[invoices,setInvoices]=useState<Invoice[]>([]),[quotes,setQuotes]=useState<Quote[]>([]),[bookings,setBookings]=useState<Booking[]>([]),[stock,setStock]=useState<Stock[]>([]),[days,setDays]=useState(30),[message,setMessage]=useState('');
+ const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[jobs,setJobs]=useState<Job[]>([]),[invoices,setInvoices]=useState<Invoice[]>([]),[quotes,setQuotes]=useState<Quote[]>([]),[bookings,setBookings]=useState<Booking[]>([]),[stock,setStock]=useState<Stock[]>([]),[costItems,setCostItems]=useState<CostItem[]>([]),[costingAvailable,setCostingAvailable]=useState(false),[days,setDays]=useState(30),[message,setMessage]=useState('');
 
  useEffect(()=>{(async()=>{if(!supabase){setReady(true);return}const{data:{session}}=await supabase.auth.getSession();if(!session){setReady(true);return}const{data:isStaff}=await supabase.rpc('is_staff');setStaff(!!isStaff);if(isStaff)await load();setReady(true)})()},[supabase]);
 
@@ -33,6 +34,7 @@ export default function Performance(){
   ]);
   const err=j.error||i.error||q.error||b.error||s.error;if(err){setMessage(err.message||'Could not load performance data.');return}
   setJobs((j.data||[]) as Job[]);setInvoices((i.data||[]) as Invoice[]);setQuotes((q.data||[]) as Quote[]);setBookings((b.data||[]) as Booking[]);setStock((s.data||[]) as Stock[]);
+  const costs=await supabase.from('job_cost_items').select('id,job_id,quantity,unit_cost,unit_price');if(!costs.error){setCostItems((costs.data||[]) as CostItem[]);setCostingAvailable(true)}else if(costs.error.code==='42P01'||/job_cost_items/i.test(costs.error.message)){setCostItems([]);setCostingAvailable(false)}else setMessage(costs.error.message);
  }
 
  const start=startDate(days);
@@ -53,6 +55,13 @@ export default function Performance(){
  const salesConversion=salesLeads.length?Math.round(salesClosed/salesLeads.length*100):0;
  const currentOpenJobs=jobs.filter(j=>!['completed','cancelled'].includes(j.status));
  const currentSales=bookings.filter(b=>isSales(b)&&!['completed','cancelled'].includes(b.status));
+ const completedIds=new Set(completed.map(j=>j.id));
+ const periodCosts=costItems.filter(i=>completedIds.has(i.job_id));
+ const costedJobIds=new Set(periodCosts.map(i=>i.job_id));
+ const internalCost=periodCosts.reduce((n,i)=>n+Number(i.quantity)*Number(i.unit_cost),0);
+ const costedSell=completed.filter(j=>costedJobIds.has(j.id)).reduce((n,j)=>{const lineSell=costItems.filter(i=>i.job_id===j.id).reduce((a,i)=>a+Number(i.quantity)*Number(i.unit_price),0);return n+Number(j.final_total??lineSell??0)},0);
+ const recordedGross=costedSell-internalCost;
+ const grossPct=costedSell>0?Math.round(recordedGross/costedSell*100):0;
 
  const jobTypes=Array.from(new Set(completed.map(j=>j.job_type))).map(type=>({type,count:completed.filter(j=>j.job_type===type).length,value:completed.filter(j=>j.job_type===type).reduce((n,j)=>n+Number(j.final_total||j.estimated_total||0),0)})).sort((a,b)=>b.count-a.count);
  const maxJobs=Math.max(1,...jobTypes.map(x=>x.count));
@@ -88,9 +97,10 @@ export default function Performance(){
     <article className="performancePanel"><div className="performancePanelHead"><div><span className="premiumEyebrow">Workshop Mix</span><h2>Completed jobs by type</h2></div></div>{jobTypes.length===0?<div className="performanceEmpty">No completed jobs recorded in this period.</div>:<div className="jobMix">{jobTypes.slice(0,8).map(x=><div key={x.type}><div><b>{x.type}</b><span>{x.count} job{x.count===1?'':'s'} · {money(x.value)} recorded</span></div><div className="jobMixTrack"><i style={{width:Math.round(x.count/maxJobs*100)+'%'}}/></div></div>)}</div>}</article>
 
     <article className="performancePanel"><div className="performancePanelHead"><div><span className="premiumEyebrow">Current Position</span><h2>What needs attention now</h2></div></div><div className="performanceNow"><Link href="/dashboard/jobs"><b>{currentOpenJobs.length}</b><span>Open workshop jobs</span></Link><Link href="/dashboard/finance"><b>{money(quoteValueOpen)}</b><span>Draft / sent quote value</span></Link><Link href="/dashboard/sales"><b>{currentSales.length}</b><span>Open vehicle sales leads</span></Link><Link href="/dashboard/stock"><b>{stockAvailable}</b><span>Cars available · {stockReserved} reserved · {stockSold} sold</span></Link></div></article>
+    <article className="performancePanel"><div className="performancePanelHead"><div><span className="premiumEyebrow">Job Costing</span><h2>Recorded gross margin</h2></div><Link href="/dashboard/costing">Open Costing →</Link></div>{costingAvailable?<div className="performanceMargin"><div><small>COSTED JOBS</small><b>{costedJobIds.size}</b></div><div><small>RECORDED SELL</small><b>{money(costedSell)}</b></div><div><small>INTERNAL COST</small><b>{money(internalCost)}</b></div><div className={recordedGross<0?'danger':'good'}><small>GROSS MARGIN</small><b>{money(recordedGross)}</b><span>{grossPct}% before overheads/tax</span></div></div>:<div className="performanceCostingOff"><b>Job costing not activated yet.</b><span>Run the staff-only costing SQL to add parts, labour and margin reporting.</span><Link href="/dashboard/costing">Open Job Costing</Link></div>}</article>
    </section>
 
-   <section className="performanceNote"><b>How these figures are calculated</b><p>Revenue is based on invoices currently marked Paid. Outstanding is current unpaid invoice value. Job counts use completed job cards scheduled inside the selected period. Sales figures use the sales-lead stages already in the app. No tax, profit, parts cost or actual vehicle sale-price calculation is assumed.</p></section>
+   <section className="performanceNote"><b>How these figures are calculated</b><p>Revenue is based on invoices currently marked Paid. Outstanding is current unpaid invoice value. Job counts use completed job cards scheduled inside the selected period. Sales figures use the sales-lead stages already in the app. Revenue and conversion use recorded app data. Gross margin is only shown for jobs with explicit costing lines and is before overheads/tax. No actual vehicle sale-price profit is assumed.</p></section>
   </div>
   <nav className="ownerMobileNav"><Link href="/dashboard"><b>⌂</b><span>Today</span></Link><Link href="/dashboard/performance"><b>▥</b><span>Performance</span></Link><Link href="/dashboard/jobs"><b>🔧</b><span>Jobs</span></Link><Link href="/dashboard/sales"><b>◇</b><span>Sales</span></Link><Link href="/dashboard/finance"><b>£</b><span>Money</span></Link></nav>
  </main>
