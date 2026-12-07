@@ -59,3 +59,6 @@
 .reminder-mot{background:#fff0d4;color:#855e00}.reminder-service,.reminder-anniversary{background:#e8f3ff;color:#17649b}.reminder-ready{background:#e7f8ed;color:#227345}.reminder-invoice{background:#ffe7e8;color:#9a3036}.reminder-booking{background:#eee9ff;color:#5c42a3}
 @media(max-width:800px){.followUpStats{grid-template-columns:1fr 1fr}.followUpControls{align-items:flex-start;flex-direction:column}.followUpControls>div:last-child{width:100%;display:grid;grid-template-columns:1fr 1fr}.followUpControls select{width:100%}.followUpRow{grid-template-columns:1fr}.followUpRow .reminderActions{grid-template-columns:repeat(3,1fr)}.followUpRow .reminderActions a:last-child{grid-column:auto}}
 @media(max-width:520px){.followUpStats{gap:7px}.followUpStats article{padding:11px}.followUpStats b{font-size:20px}.followUpControls>div:last-child{grid-template-columns:1fr}.followUpRow{padding:11px!important}.followUpRow .reminderActions{grid-template-columns:1fr 1fr}.followUpRow .reminderActions a:last-child{grid-column:1/-1}}
+
+.ownerActionDock .ownerFollowUp{background:#0d1922;color:#fff;border-color:#263a48}.ownerActionDock .ownerFollowUp b{color:#35adff}.ownerActionDock .ownerFollowUp small{color:#a8bac5}
+@media(max-width:700px){.ownerActionDock .ownerFollowUp{grid-column:1/-1;min-height:54px}}
