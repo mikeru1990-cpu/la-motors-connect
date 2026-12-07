@@ -30,3 +30,13 @@
 .workshopCustomerUpdate>div:last-child{display:flex;gap:7px}.workshopCustomerUpdate a{border:1px solid #b9d5e7;background:#fff;color:#087fc9;padding:7px 9px;font-size:8px;font-weight:900;text-decoration:none;white-space:nowrap}
 .workshopCustomerUpdate a:last-child{background:#087fc9;border-color:#087fc9;color:#fff}
 @media(max-width:700px){.workshopCustomerUpdate{align-items:flex-start;flex-direction:column}.workshopCustomerUpdate>div:last-child{width:100%;display:grid;grid-template-columns:1fr 1fr}.workshopCustomerUpdate a{text-align:center}}
+
+.customerRecord{padding:0!important;overflow:hidden}
+.customerRecordHead{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;padding:15px 16px;border-bottom:1px solid #e5eaed}
+.customerRecordHead h3{margin:0 0 4px}.customerRecordStats{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.customerRecordStats span{background:#f3f7f9;border:1px solid #dce4e8;padding:7px 9px;font-size:8px;color:#6f7e87}.customerRecordStats b{color:#17232c}
+.customerRecordGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px 16px}
+.customerRecordLabel{display:block;margin-bottom:8px;font-size:7px;font-weight:900;letter-spacing:.1em;color:#8a969e}
+.customerJobMini{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #edf1f3}
+.customerJobMini:last-child{border-bottom:0}.customerJobMini b{font-size:9px}.customerJobMini span{display:block;font-size:8px;color:#84919a;margin-top:2px}.customerJobMini strong{font-size:9px}.customerJobMini .statusTag{white-space:nowrap}
+@media(max-width:760px){.customerRecordHead{flex-direction:column}.customerRecordStats{justify-content:flex-start}.customerRecordGrid{grid-template-columns:1fr}.customerJobMini{grid-template-columns:1fr auto}.customerJobMini strong{grid-column:1/-1}}
