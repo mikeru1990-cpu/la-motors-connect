@@ -39,12 +39,15 @@ export default function SalesLeads(){
   setLeads(((b.data||[]) as Booking[]).filter(isSalesLead));setStock((s.data||[]) as Stock[]);
  }
 
- async function stage(id:string,status:Stage){
-  if(!supabase)return;setWorking(id);setMessage('');
-  const{error}=await supabase.from('bookings').update({status}).eq('id',id);
-  setWorking('');if(error)return setMessage(error.message);
-  setLeads(v=>v.map(x=>x.id===id?{...x,status}:x));
-  setMessage('Sales lead moved to '+stageInfo[status].label+'.');
+ async function stage(lead:Booking,status:Stage){
+  if(!supabase)return;setWorking(lead.id);setMessage('');
+  const{error}=await supabase.from('bookings').update({status}).eq('id',lead.id);
+  if(error){setWorking('');return setMessage(error.message)}
+  const car=matchStock(lead);let stockNote='';
+  if(car&&status==='ready'){const{error:se}=await supabase.from('stock_vehicles').update({status:'reserved'}).eq('id',car.id);if(!se){setStock(v=>v.map(x=>x.id===car.id?{...x,status:'reserved'}:x));stockNote=' Showroom vehicle marked reserved.'}}
+  if(car&&status==='completed'){const{error:se}=await supabase.from('stock_vehicles').update({status:'sold',featured:false}).eq('id',car.id);if(!se){setStock(v=>v.map(x=>x.id===car.id?{...x,status:'sold'}:x));stockNote=' Showroom vehicle marked sold and hidden.'}}
+  setWorking('');setLeads(v=>v.map(x=>x.id===lead.id?{...x,status}:x));
+  setMessage('Sales lead moved to '+stageInfo[status].label+'.'+stockNote);
  }
 
  function matchStock(b:Booking){
@@ -87,11 +90,11 @@ export default function SalesLeads(){
     </div>
     {l.notes&&<div className="salesLeadNotes"><small>CUSTOMER NOTE</small><p>{l.notes}</p></div>}
     <div className="salesLeadActions">
-     <button disabled={working===l.id} className={l.status==='confirmed'?'current':''} onClick={()=>stage(l.id,'confirmed')}>Contacted / Viewing</button>
-     <button disabled={working===l.id} className={l.status==='in_progress'?'current':''} onClick={()=>stage(l.id,'in_progress')}>Negotiating</button>
-     <button disabled={working===l.id} className={l.status==='ready'?'current':''} onClick={()=>stage(l.id,'ready')}>Reserve</button>
-     <button disabled={working===l.id} className={l.status==='completed'?'current':''} onClick={()=>stage(l.id,'completed')}>Sold / Close</button>
-     <button disabled={working===l.id} className="lost" onClick={()=>stage(l.id,'cancelled')}>Lost</button>
+     <button disabled={working===l.id} className={l.status==='confirmed'?'current':''} onClick={()=>stage(l,'confirmed')}>Contacted / Viewing</button>
+     <button disabled={working===l.id} className={l.status==='in_progress'?'current':''} onClick={()=>stage(l,'in_progress')}>Negotiating</button>
+     <button disabled={working===l.id} className={l.status==='ready'?'current':''} onClick={()=>stage(l,'ready')}>Reserve</button>
+     <button disabled={working===l.id} className={l.status==='completed'?'current':''} onClick={()=>stage(l,'completed')}>Sold / Close</button>
+     <button disabled={working===l.id} className="lost" onClick={()=>stage(l,'cancelled')}>Lost</button>
     </div>
    </article>})}
   </section>
