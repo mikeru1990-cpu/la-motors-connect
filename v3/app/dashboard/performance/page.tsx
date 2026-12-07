@@ -1,0 +1,97 @@
+'use client';
+import {useEffect,useMemo,useState} from 'react';
+import Link from 'next/link';
+import {getBrowserSupabase} from '../../../lib/supabase-browser';
+
+type Job={id:string;job_type:string;status:string;scheduled_date:string|null;estimated_total:number|null;final_total:number|null;created_at:string};
+type Invoice={id:string;amount:number;status:string;paid_at:string|null;due_date:string|null;created_at:string};
+type Quote={id:string;amount:number;status:string;created_at:string};
+type Booking={id:string;service:string;notes:string;status:string;created_at:string};
+type Stock={id:string;status:string;price:number|null;updated_at:string;created_at:string};
+
+function money(v:number){return '£'+Number(v||0).toLocaleString('en-GB',{minimumFractionDigits:0,maximumFractionDigits:0})}
+function isSales(b:Booking){return b.service==='Vehicle Viewing'||/part exchange|part-exchange|px\b/i.test(b.notes||'')}
+function startDate(days:number){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-days+1);return d}
+function inPeriod(v:string|null|undefined,start:Date){if(!v)return false;const d=new Date(v);return !Number.isNaN(d.getTime())&&d>=start}
+function monthKey(d:Date){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
+function monthLabel(key:string){const d=new Date(key+'-01T12:00:00');return d.toLocaleDateString('en-GB',{month:'short'})}
+
+export default function Performance(){
+ const supabase=useMemo(()=>getBrowserSupabase(),[]);
+ const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[jobs,setJobs]=useState<Job[]>([]),[invoices,setInvoices]=useState<Invoice[]>([]),[quotes,setQuotes]=useState<Quote[]>([]),[bookings,setBookings]=useState<Booking[]>([]),[stock,setStock]=useState<Stock[]>([]),[days,setDays]=useState(30),[message,setMessage]=useState('');
+
+ useEffect(()=>{(async()=>{if(!supabase){setReady(true);return}const{data:{session}}=await supabase.auth.getSession();if(!session){setReady(true);return}const{data:isStaff}=await supabase.rpc('is_staff');setStaff(!!isStaff);if(isStaff)await load();setReady(true)})()},[supabase]);
+
+ async function load(){
+  if(!supabase)return;setMessage('');
+  const[j,i,q,b,s]=await Promise.all([
+   supabase.from('job_cards').select('id,job_type,status,scheduled_date,estimated_total,final_total,created_at').order('created_at',{ascending:false}).limit(1000),
+   supabase.from('invoices').select('id,amount,status,paid_at,due_date,created_at').order('created_at',{ascending:false}).limit(1000),
+   supabase.from('quotes').select('id,amount,status,created_at').order('created_at',{ascending:false}).limit(1000),
+   supabase.from('bookings').select('id,service,notes,status,created_at').order('created_at',{ascending:false}).limit(1000),
+   supabase.from('stock_vehicles').select('id,status,price,updated_at,created_at').order('updated_at',{ascending:false}).limit(500)
+  ]);
+  const err=j.error||i.error||q.error||b.error||s.error;if(err){setMessage(err.message||'Could not load performance data.');return}
+  setJobs((j.data||[]) as Job[]);setInvoices((i.data||[]) as Invoice[]);setQuotes((q.data||[]) as Quote[]);setBookings((b.data||[]) as Booking[]);setStock((s.data||[]) as Stock[]);
+ }
+
+ const start=startDate(days);
+ const paidPeriod=invoices.filter(i=>i.status==='paid'&&inPeriod(i.paid_at||i.created_at,start));
+ const revenue=paidPeriod.reduce((n,i)=>n+Number(i.amount||0),0);
+ const unpaid=invoices.filter(i=>i.status==='unpaid');
+ const outstanding=unpaid.reduce((n,i)=>n+Number(i.amount||0),0);
+ const completed=jobs.filter(j=>j.status==='completed'&&inPeriod(j.scheduled_date||j.created_at,start));
+ const avgInvoice=paidPeriod.length?revenue/paidPeriod.length:0;
+ const periodQuotes=quotes.filter(q=>inPeriod(q.created_at,start));
+ const decidedQuotes=periodQuotes.filter(q=>['accepted','declined','expired'].includes(q.status));
+ const quoteConversion=decidedQuotes.length?Math.round(decidedQuotes.filter(q=>q.status==='accepted').length/decidedQuotes.length*100):0;
+ const workshopBookings=bookings.filter(b=>!isSales(b)&&inPeriod(b.created_at,start));
+ const convertedBookings=workshopBookings.filter(b=>['confirmed','in_progress','waiting_parts','ready','completed'].includes(b.status));
+ const bookingConversion=workshopBookings.length?Math.round(convertedBookings.length/workshopBookings.length*100):0;
+ const salesLeads=bookings.filter(b=>isSales(b)&&inPeriod(b.created_at,start));
+ const salesClosed=salesLeads.filter(b=>b.status==='completed').length;
+ const salesConversion=salesLeads.length?Math.round(salesClosed/salesLeads.length*100):0;
+ const currentOpenJobs=jobs.filter(j=>!['completed','cancelled'].includes(j.status));
+ const currentSales=bookings.filter(b=>isSales(b)&&!['completed','cancelled'].includes(b.status));
+
+ const jobTypes=Array.from(new Set(completed.map(j=>j.job_type))).map(type=>({type,count:completed.filter(j=>j.job_type===type).length,value:completed.filter(j=>j.job_type===type).reduce((n,j)=>n+Number(j.final_total||j.estimated_total||0),0)})).sort((a,b)=>b.count-a.count);
+ const maxJobs=Math.max(1,...jobTypes.map(x=>x.count));
+
+ const months=Array.from({length:6},(_,idx)=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-(5-idx));return monthKey(d)});
+ const monthly=months.map(key=>{const total=invoices.filter(i=>i.status==='paid'&&i.paid_at&&monthKey(new Date(i.paid_at))===key).reduce((n,i)=>n+Number(i.amount||0),0);return {key,total}});
+ const maxMonth=Math.max(1,...monthly.map(x=>x.total));
+
+ const quoteValueOpen=quotes.filter(q=>['draft','sent'].includes(q.status)).reduce((n,q)=>n+Number(q.amount||0),0);
+ const stockAvailable=stock.filter(s=>s.status==='available').length,stockReserved=stock.filter(s=>s.status==='reserved').length,stockSold=stock.filter(s=>s.status==='sold').length;
+
+ if(!ready)return <main className="dashLoading">Loading performance…</main>;
+ if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff sign-in required</h1><p>Business performance is private.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
+
+ return <main className="performancePage">
+  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Owner Reporting</span><h1>Business Performance</h1><p>Live workshop, finance and vehicle-sales figures from the records already in L.A Motors.</p></div><div><Link href="/dashboard/finance">Finance</Link><Link href="/dashboard/sales">Sales</Link><button onClick={load}>↻ Refresh</button></div></header>
+  <div className="performanceShell">
+   {message&&<div className="workshopNotice">{message}</div>}
+   <section className="performanceRange"><div><button className={days===30?'active':''} onClick={()=>setDays(30)}>30 Days</button><button className={days===90?'active':''} onClick={()=>setDays(90)}>90 Days</button><button className={days===365?'active':''} onClick={()=>setDays(365)}>12 Months</button></div><span>Period starts {start.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</span></section>
+
+   <section className="performanceHero">
+    <article><small>PAID REVENUE</small><b>{money(revenue)}</b><span>{paidPeriod.length} paid invoice{paidPeriod.length===1?'':'s'} in period</span></article>
+    <article className={outstanding>0?'warn':''}><small>OUTSTANDING</small><b>{money(outstanding)}</b><span>{unpaid.length} unpaid invoice{unpaid.length===1?'':'s'}</span></article>
+    <article><small>COMPLETED JOBS</small><b>{completed.length}</b><span>scheduled within period</span></article>
+    <article><small>AVERAGE PAID INVOICE</small><b>{money(avgInvoice)}</b><span>based on paid invoices</span></article>
+   </section>
+
+   <section className="performanceGrid">
+    <article className="performancePanel performanceRevenue"><div className="performancePanelHead"><div><span className="premiumEyebrow">Cash In</span><h2>Paid invoice trend</h2></div><strong>{money(monthly.reduce((n,m)=>n+m.total,0))}</strong></div><div className="performanceBars">{monthly.map(m=><div key={m.key}><div className="performanceBarTrack"><i style={{height:Math.max(3,Math.round(m.total/maxMonth*100))+'%'}}/></div><b>{money(m.total)}</b><span>{monthLabel(m.key)}</span></div>)}</div></article>
+
+    <article className="performancePanel"><div className="performancePanelHead"><div><span className="premiumEyebrow">Conversion</span><h2>Turning enquiries into work</h2></div></div><div className="conversionList"><div><span>Workshop requests confirmed or beyond</span><b>{bookingConversion}%</b><small>{convertedBookings.length} of {workshopBookings.length}</small></div><div><span>Decided quotes accepted</span><b>{quoteConversion}%</b><small>{decidedQuotes.filter(q=>q.status==='accepted').length} of {decidedQuotes.length}</small></div><div><span>Vehicle sales leads closed as sold</span><b>{salesConversion}%</b><small>{salesClosed} of {salesLeads.length}</small></div></div></article>
+
+    <article className="performancePanel"><div className="performancePanelHead"><div><span className="premiumEyebrow">Workshop Mix</span><h2>Completed jobs by type</h2></div></div>{jobTypes.length===0?<div className="performanceEmpty">No completed jobs recorded in this period.</div>:<div className="jobMix">{jobTypes.slice(0,8).map(x=><div key={x.type}><div><b>{x.type}</b><span>{x.count} job{x.count===1?'':'s'} · {money(x.value)} recorded</span></div><div className="jobMixTrack"><i style={{width:Math.round(x.count/maxJobs*100)+'%'}}/></div></div>)}</div>}</article>
+
+    <article className="performancePanel"><div className="performancePanelHead"><div><span className="premiumEyebrow">Current Position</span><h2>What needs attention now</h2></div></div><div className="performanceNow"><Link href="/dashboard/jobs"><b>{currentOpenJobs.length}</b><span>Open workshop jobs</span></Link><Link href="/dashboard/finance"><b>{money(quoteValueOpen)}</b><span>Draft / sent quote value</span></Link><Link href="/dashboard/sales"><b>{currentSales.length}</b><span>Open vehicle sales leads</span></Link><Link href="/dashboard/stock"><b>{stockAvailable}</b><span>Cars available · {stockReserved} reserved · {stockSold} sold</span></Link></div></article>
+   </section>
+
+   <section className="performanceNote"><b>How these figures are calculated</b><p>Revenue is based on invoices currently marked Paid. Outstanding is current unpaid invoice value. Job counts use completed job cards scheduled inside the selected period. Sales figures use the sales-lead stages already in the app. No tax, profit, parts cost or actual vehicle sale-price calculation is assumed.</p></section>
+  </div>
+  <nav className="ownerMobileNav"><Link href="/dashboard"><b>⌂</b><span>Today</span></Link><Link href="/dashboard/performance"><b>▥</b><span>Performance</span></Link><Link href="/dashboard/jobs"><b>🔧</b><span>Jobs</span></Link><Link href="/dashboard/sales"><b>◇</b><span>Sales</span></Link><Link href="/dashboard/finance"><b>£</b><span>Money</span></Link></nav>
+ </main>
+}
