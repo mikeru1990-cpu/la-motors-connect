@@ -22,7 +22,7 @@ export default function Costing(){
    supabase.from('job_cost_items').select('*').order('created_at',{ascending:true})
   ]);
   if(j.error){setMessage(j.error.message);return}
-  setJobs((j.data||[]) as Job[]);if(!selected&&j.data?.[0]?.id)setSelected(j.data[0].id);
+  setJobs((j.data||[]) as Job[]);const requested=typeof window!=='undefined'?new URLSearchParams(window.location.search).get('job'):null;if(!selected)setSelected(requested&&j.data?.some((x:any)=>x.id===requested)?requested:(j.data?.[0]?.id||''));
   if(c.error){if(c.error.code==='42P01'||/job_cost_items/i.test(c.error.message)){setAvailable(false);setItems([]);return}setMessage(c.error.message);return}
   setAvailable(true);setItems((c.data||[]) as CostItem[]);
  }
