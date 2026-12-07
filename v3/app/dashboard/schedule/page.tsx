@@ -60,12 +60,12 @@ export default function SchedulePage(){
 
  const days=Array.from({length:7},(_,i)=>addDays(weekStart,i));
  const activeJobs=jobs.filter(j=>!['completed','cancelled'].includes(j.status));
- const activeBookings=bookings.filter(b=>!['cancelled','completed'].includes(b.status));
+ const activeBookings=bookings.filter(b=>!['cancelled','completed'].includes(b.status)&&!(b.service==='Vehicle Viewing'||/part exchange|part-exchange|px\\b/i.test(b.notes||'')));
  const selectedJobs=activeJobs.filter(j=>j.scheduled_date===selected);
  const selectedBookings=activeBookings.filter(b=>b.preferred_date===selected);
  const selectedDate=parseDate(selected);
  const isToday=selected===localDateKey(new Date());
- const pending=bookings.filter(b=>b.status==='pending');
+ const pending=bookings.filter(b=>b.status==='pending'&&!(b.service==='Vehicle Viewing'||/part exchange|part-exchange|px\\b/i.test(b.notes||'')));
  const unscheduled=activeJobs.filter(j=>!j.scheduled_date);
 
  function dayStats(key:string){
