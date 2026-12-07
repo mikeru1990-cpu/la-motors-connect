@@ -54,7 +54,7 @@ export default function PartsStock(){
  if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff sign-in required</h1><p>Parts stock is private business information.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
 
  return <main className="partsPage">
-  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Workshop Stock</span><h1>Parts & Consumables</h1><p>See what is on hand, what needs ordering and which parts have been used on jobs.</p></div><div><Link href="/dashboard/jobs">Job Cards</Link><Link href="/dashboard/costing">Costing</Link><button onClick={()=>setShowNew(!showNew)}>＋ Add Part</button></div></header>
+  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Workshop Stock</span><h1>Parts & Consumables</h1><p>See what is on hand, what needs ordering and which parts have been used on jobs.</p></div><div><Link href="/dashboard/jobs">Job Cards</Link><Link href="/dashboard/purchasing">Purchasing</Link><Link href="/dashboard/costing">Costing</Link><button onClick={()=>setShowNew(!showNew)}>＋ Add Part</button></div></header>
   <div className="partsShell">
    {message&&<div className="workshopNotice">{message}</div>}
    {!available&&<section className="costingActivation"><b>Parts stock activation needed</b><span>The inventory screen is built, but the staff-only database tables are not active yet. The combined script also activates Job Costing.</span><code>v3/supabase/workshop-operations-phase3.sql</code></section>}
