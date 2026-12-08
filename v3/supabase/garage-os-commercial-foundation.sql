@@ -131,46 +131,6 @@ using (
   )
 );
 
-drop policy if exists "garage managers read all services" on public.garage_services;
-create policy "garage managers read all services"
-on public.garage_services for select
-to authenticated
-using (
-  garage_id=private.active_garage_id()
-  and private.is_garage_manager(garage_id)
-);
-
-drop policy if exists "garage managers insert services" on public.garage_services;
-create policy "garage managers insert services"
-on public.garage_services for insert
-to authenticated
-with check (
-  garage_id=private.active_garage_id()
-  and private.is_garage_manager(garage_id)
-);
-
-drop policy if exists "garage managers update services" on public.garage_services;
-create policy "garage managers update services"
-on public.garage_services for update
-to authenticated
-using (
-  garage_id=private.active_garage_id()
-  and private.is_garage_manager(garage_id)
-)
-with check (
-  garage_id=private.active_garage_id()
-  and private.is_garage_manager(garage_id)
-);
-
-drop policy if exists "garage managers delete services" on public.garage_services;
-create policy "garage managers delete services"
-on public.garage_services for delete
-to authenticated
-using (
-  garage_id=private.active_garage_id()
-  and private.is_garage_manager(garage_id)
-);
-
 create table if not exists public.garage_memberships (
   id uuid primary key default gen_random_uuid(),
   garage_id uuid not null references public.garages(id) on delete cascade,
@@ -401,6 +361,46 @@ grant execute on function private.active_garage_id() to authenticated;
 grant execute on function private.garage_role(uuid) to authenticated;
 grant execute on function private.has_garage_permission(uuid,text) to authenticated;
 grant execute on function private.can_access_booking(uuid,text,text) to authenticated;
+
+drop policy if exists "garage managers read all services" on public.garage_services;
+create policy "garage managers read all services"
+on public.garage_services for select
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
+
+drop policy if exists "garage managers insert services" on public.garage_services;
+create policy "garage managers insert services"
+on public.garage_services for insert
+to authenticated
+with check (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
+
+drop policy if exists "garage managers update services" on public.garage_services;
+create policy "garage managers update services"
+on public.garage_services for update
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+)
+with check (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
+
+drop policy if exists "garage managers delete services" on public.garage_services;
+create policy "garage managers delete services"
+on public.garage_services for delete
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
 
 create or replace function public.active_garage_id()
 returns uuid
