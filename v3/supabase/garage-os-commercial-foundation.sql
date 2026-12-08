@@ -85,6 +85,92 @@ on conflict (slug) do update set
   postcode=excluded.postcode,
   updated_at=now();
 
+create table if not exists public.garage_services (
+  id uuid primary key default gen_random_uuid(),
+  garage_id uuid not null references public.garages(id) on delete cascade,
+  code text not null,
+  name text not null,
+  hint text not null default '',
+  price_label text not null default 'Quote',
+  active boolean not null default true,
+  sort_order integer not null default 100,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(garage_id,name)
+);
+
+create index if not exists garage_services_garage_id_idx
+on public.garage_services(garage_id);
+
+insert into public.garage_services(garage_id,code,name,hint,price_label,active,sort_order)
+values
+ ('10000000-0000-0000-0000-000000000001','KEY','Car Keys','Replacement, spare or lost key','From £69',true,10),
+ ('10000000-0000-0000-0000-000000000001','A/C','Air-Con','Professional air-conditioning re-gas','From £50',true,20),
+ ('10000000-0000-0000-0000-000000000001','DIA','Diagnostics','Warning lights, electrical faults or fault finding','Quote',true,30),
+ ('10000000-0000-0000-0000-000000000001','SRV','Servicing & Repairs','Maintenance, servicing or mechanical repair','Quote',true,40),
+ ('10000000-0000-0000-0000-000000000001','MOT','MOT Interest','Register for future MOT bookings','Coming soon',true,50)
+on conflict(garage_id,name) do update set
+ code=excluded.code,
+ hint=excluded.hint,
+ price_label=excluded.price_label,
+ sort_order=excluded.sort_order;
+
+alter table public.garage_services enable row level security;
+
+drop policy if exists "public read active garage services" on public.garage_services;
+create policy "public read active garage services"
+on public.garage_services for select
+to anon,authenticated
+using (
+  active=true
+  and exists (
+    select 1 from public.garages g
+    where g.id=garage_id
+      and g.status='active'
+      and g.public_booking=true
+  )
+);
+
+drop policy if exists "garage managers read all services" on public.garage_services;
+create policy "garage managers read all services"
+on public.garage_services for select
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
+
+drop policy if exists "garage managers insert services" on public.garage_services;
+create policy "garage managers insert services"
+on public.garage_services for insert
+to authenticated
+with check (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
+
+drop policy if exists "garage managers update services" on public.garage_services;
+create policy "garage managers update services"
+on public.garage_services for update
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+)
+with check (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
+
+drop policy if exists "garage managers delete services" on public.garage_services;
+create policy "garage managers delete services"
+on public.garage_services for delete
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
+
 create table if not exists public.garage_memberships (
   id uuid primary key default gen_random_uuid(),
   garage_id uuid not null references public.garages(id) on delete cascade,
@@ -1009,12 +1095,19 @@ using (
 
 -- Data API exposure is explicit because Supabase no longer exposes new public tables automatically.
 grant select on public.garages to anon,authenticated;
+grant select on public.garage_services to anon,authenticated;
+grant insert,update,delete on public.garage_services to authenticated;
 grant insert,update on public.garages to authenticated;
 grant select,insert,update,delete on public.garage_memberships to authenticated;
 grant select,insert,update,delete on public.garage_invites to authenticated;
 grant select,insert,update on public.garage_user_preferences to authenticated;
 
 -- Timestamps.
+drop trigger if exists garage_services_updated_at on public.garage_services;
+create trigger garage_services_updated_at
+before update on public.garage_services
+for each row execute function public.set_updated_at();
+
 drop trigger if exists garages_updated_at on public.garages;
 create trigger garages_updated_at
 before update on public.garages
