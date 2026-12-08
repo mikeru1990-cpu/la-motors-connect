@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {getSupabase} from '../../../lib/supabase';
 
-const allowedServices=new Set(['Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest','Vehicle Viewing']);
+const allowedServices=new Set(['Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest','Vehicle Viewing','Vehicle Sourcing']);
 function londonToday(){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=(type:string)=>parts.find(p=>p.type===type)?.value||'';return `${get('year')}-${get('month')}-${get('day')}`}
 function text(value:unknown,max:number){return String(value??'').trim().slice(0,max)}
 
@@ -17,6 +17,7 @@ export async function POST(request:Request){
     if(phone.replace(/\D/g,'').length<7)return NextResponse.json({ok:false,error:'Please enter a valid contact number.'},{status:400});
     if(service!=='Vehicle Viewing'&&registration.length<5)return NextResponse.json({ok:false,error:'Please enter a valid vehicle registration.'},{status:400});
     if(service==='Vehicle Viewing'&&!vehicle)return NextResponse.json({ok:false,error:'Please select or enter the vehicle you want to view.'},{status:400});
+    if(service==='Vehicle Sourcing'&&!vehicle)return NextResponse.json({ok:false,error:'Please tell us what type of vehicle you are looking for.'},{status:400});
 
     const anon=getSupabase();
     if(!anon)return NextResponse.json({ok:false,error:'Booking service is temporarily unavailable. Please call Liam on 07484 770941.'},{status:503});
