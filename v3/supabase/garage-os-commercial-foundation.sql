@@ -378,7 +378,16 @@ drop policy if exists "public read active garages" on public.garages;
 create policy "public read active garages"
 on public.garages for select
 to anon,authenticated
-using (status in ('trial','active'));
+using (status='active');
+
+drop policy if exists "authenticated read own garage workspace" on public.garages;
+create policy "authenticated read own garage workspace"
+on public.garages for select
+to authenticated
+using (
+  created_by=(select auth.uid())
+  or private.is_garage_member(id)
+);
 
 drop policy if exists "authenticated create trial garage" on public.garages;
 create policy "authenticated create trial garage"
