@@ -1,0 +1,595 @@
+-- Garage OS commercial foundation
+-- Converts L.A Motors into tenant #1 while preparing the same platform for multiple garages.
+-- This file is intentionally idempotent and can be reviewed/run once in Supabase SQL Editor.
+-- Existing L.A Motors routes continue to work because their garage_id defaults to the seeded tenant.
+
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to authenticated;
+
+create table if not exists public.garages (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  name text not null,
+  legal_name text,
+  tagline text not null default 'Automotive Specialists',
+  status text not null default 'active' check (status in ('trial','active','suspended','cancelled')),
+  plan text not null default 'premium' check (plan in ('starter','professional','premium','enterprise')),
+  timezone text not null default 'Europe/London',
+  currency text not null default 'GBP',
+  phone text,
+  email text,
+  address_line_1 text,
+  address_line_2 text,
+  town text,
+  postcode text,
+  country text not null default 'United Kingdom',
+  website text,
+  facebook_url text,
+  logo_url text,
+  primary_color text not null default '#07111A',
+  accent_color text not null default '#159FFF',
+  public_showroom boolean not null default true,
+  public_booking boolean not null default true,
+  customer_portal boolean not null default true,
+  vehicle_sourcing boolean not null default true,
+  part_exchange boolean not null default true,
+  feature_flags jsonb not null default jsonb_build_object(
+    'workshop',true,
+    'showroom',true,
+    'sales',true,
+    'finance',true,
+    'job_costing',true,
+    'parts',true,
+    'purchasing',true,
+    'follow_up',true,
+    'performance',true
+  ),
+  trial_ends_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+insert into public.garages (
+  id,slug,name,legal_name,tagline,status,plan,timezone,currency,phone,email,
+  address_line_1,town,postcode,country,facebook_url,primary_color,accent_color
+)
+values (
+  '10000000-0000-0000-0000-000000000001'::uuid,
+  'la-motors-stroud',
+  'L.A Motors',
+  'L.A Motors Stroud Ltd',
+  'Automotive Specialists',
+  'active',
+  'premium',
+  'Europe/London',
+  'GBP',
+  '07484 770941',
+  null,
+  'Unit 2 Butterrow Hill, Bowbridge',
+  'Stroud',
+  'GL5 2EE',
+  'United Kingdom',
+  'https://www.facebook.com/LAMOTORSSTROUD',
+  '#07111A',
+  '#159FFF'
+)
+on conflict (slug) do update set
+  name=excluded.name,
+  legal_name=excluded.legal_name,
+  tagline=excluded.tagline,
+  phone=excluded.phone,
+  address_line_1=excluded.address_line_1,
+  town=excluded.town,
+  postcode=excluded.postcode,
+  updated_at=now();
+
+create table if not exists public.garage_memberships (
+  id uuid primary key default gen_random_uuid(),
+  garage_id uuid not null references public.garages(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role text not null default 'staff' check (role in ('owner','manager','service_advisor','technician','sales','staff','viewer')),
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (garage_id,user_id)
+);
+
+create index if not exists garage_memberships_user_id_idx
+on public.garage_memberships(user_id);
+
+create index if not exists garage_memberships_garage_id_idx
+on public.garage_memberships(garage_id);
+
+-- Preserve existing staff as owners of tenant #1 so no current staff login loses access.
+do $$
+begin
+  if to_regclass('public.staff_users') is not null then
+    insert into public.garage_memberships(garage_id,user_id,role,active)
+    select
+      '10000000-0000-0000-0000-000000000001'::uuid,
+      user_id,
+      'owner',
+      true
+    from public.staff_users
+    on conflict (garage_id,user_id) do nothing;
+  end if;
+end $$;
+
+create or replace function private.is_garage_member(target_garage uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path=''
+as $$
+  select exists (
+    select 1
+    from public.garage_memberships gm
+    where gm.garage_id=target_garage
+      and gm.user_id=(select auth.uid())
+      and gm.active=true
+  );
+$$;
+
+create or replace function private.is_garage_manager(target_garage uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path=''
+as $$
+  select exists (
+    select 1
+    from public.garage_memberships gm
+    where gm.garage_id=target_garage
+      and gm.user_id=(select auth.uid())
+      and gm.active=true
+      and gm.role in ('owner','manager')
+  );
+$$;
+
+revoke all on function private.is_garage_member(uuid) from public;
+revoke all on function private.is_garage_manager(uuid) from public;
+grant execute on function private.is_garage_member(uuid) to authenticated;
+grant execute on function private.is_garage_manager(uuid) to authenticated;
+
+create or replace function public.default_garage_id()
+returns uuid
+language sql
+stable
+security invoker
+set search_path=public
+as $$
+  select id
+  from public.garages
+  where slug='la-motors-stroud'
+  limit 1;
+$$;
+
+grant execute on function public.default_garage_id() to anon,authenticated;
+
+create or replace function public.is_staff()
+returns boolean
+language sql
+stable
+security invoker
+set search_path=public
+as $$
+  select exists (
+    select 1
+    from public.garage_memberships gm
+    where gm.user_id=(select auth.uid())
+      and gm.active=true
+  );
+$$;
+
+grant execute on function public.is_staff() to authenticated;
+
+-- Tenant ownership for all business data.
+alter table public.bookings add column if not exists garage_id uuid references public.garages(id);
+alter table public.bookings add column if not exists user_id uuid references auth.users(id) on delete set null;
+alter table public.customers add column if not exists garage_id uuid references public.garages(id);
+alter table public.vehicles add column if not exists garage_id uuid references public.garages(id);
+alter table public.stock_vehicles add column if not exists garage_id uuid references public.garages(id);
+alter table public.job_cards add column if not exists garage_id uuid references public.garages(id);
+alter table public.job_cards add column if not exists user_id uuid references auth.users(id) on delete set null;
+alter table public.quotes add column if not exists garage_id uuid references public.garages(id);
+alter table public.quotes add column if not exists user_id uuid references auth.users(id) on delete set null;
+alter table public.invoices add column if not exists garage_id uuid references public.garages(id);
+alter table public.invoices add column if not exists user_id uuid references auth.users(id) on delete set null;
+
+alter table if exists public.job_cost_items add column if not exists garage_id uuid references public.garages(id);
+alter table if exists public.inventory_parts add column if not exists garage_id uuid references public.garages(id);
+alter table if exists public.inventory_movements add column if not exists garage_id uuid references public.garages(id);
+
+update public.bookings set garage_id=public.default_garage_id() where garage_id is null;
+update public.customers set garage_id=public.default_garage_id() where garage_id is null;
+update public.vehicles set garage_id=public.default_garage_id() where garage_id is null;
+update public.stock_vehicles set garage_id=public.default_garage_id() where garage_id is null;
+update public.job_cards set garage_id=public.default_garage_id() where garage_id is null;
+update public.quotes set garage_id=public.default_garage_id() where garage_id is null;
+update public.invoices set garage_id=public.default_garage_id() where garage_id is null;
+
+do $$
+begin
+  if to_regclass('public.job_cost_items') is not null then
+    execute 'update public.job_cost_items set garage_id=public.default_garage_id() where garage_id is null';
+  end if;
+  if to_regclass('public.inventory_parts') is not null then
+    execute 'update public.inventory_parts set garage_id=public.default_garage_id() where garage_id is null';
+  end if;
+  if to_regclass('public.inventory_movements') is not null then
+    execute 'update public.inventory_movements set garage_id=public.default_garage_id() where garage_id is null';
+  end if;
+end $$;
+
+alter table public.bookings alter column garage_id set default public.default_garage_id();
+alter table public.customers alter column garage_id set default public.default_garage_id();
+alter table public.vehicles alter column garage_id set default public.default_garage_id();
+alter table public.stock_vehicles alter column garage_id set default public.default_garage_id();
+alter table public.job_cards alter column garage_id set default public.default_garage_id();
+alter table public.quotes alter column garage_id set default public.default_garage_id();
+alter table public.invoices alter column garage_id set default public.default_garage_id();
+
+alter table public.bookings alter column garage_id set not null;
+alter table public.customers alter column garage_id set not null;
+alter table public.vehicles alter column garage_id set not null;
+alter table public.stock_vehicles alter column garage_id set not null;
+alter table public.job_cards alter column garage_id set not null;
+alter table public.quotes alter column garage_id set not null;
+alter table public.invoices alter column garage_id set not null;
+
+create index if not exists bookings_garage_id_idx on public.bookings(garage_id);
+create index if not exists customers_garage_id_idx on public.customers(garage_id);
+create index if not exists vehicles_garage_id_idx on public.vehicles(garage_id);
+create index if not exists stock_vehicles_garage_id_idx on public.stock_vehicles(garage_id);
+create index if not exists job_cards_garage_id_idx on public.job_cards(garage_id);
+create index if not exists quotes_garage_id_idx on public.quotes(garage_id);
+create index if not exists invoices_garage_id_idx on public.invoices(garage_id);
+
+-- Carry customer identity from booking -> job -> quote/invoice.
+create or replace function public.sync_job_tenant_identity()
+returns trigger
+language plpgsql
+security invoker
+set search_path=public
+as $$
+declare
+  source_booking record;
+begin
+  if new.booking_id is not null then
+    select garage_id,user_id into source_booking
+    from public.bookings
+    where id=new.booking_id;
+    if found then
+      new.garage_id=coalesce(new.garage_id,source_booking.garage_id);
+      new.user_id=coalesce(new.user_id,source_booking.user_id);
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists job_cards_tenant_identity on public.job_cards;
+create trigger job_cards_tenant_identity
+before insert or update of booking_id on public.job_cards
+for each row execute function public.sync_job_tenant_identity();
+
+create or replace function public.sync_document_tenant_identity()
+returns trigger
+language plpgsql
+security invoker
+set search_path=public
+as $$
+declare
+  source_job record;
+begin
+  if new.job_id is not null then
+    select garage_id,user_id into source_job
+    from public.job_cards
+    where id=new.job_id;
+    if found then
+      new.garage_id=coalesce(new.garage_id,source_job.garage_id);
+      new.user_id=coalesce(new.user_id,source_job.user_id);
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists quotes_tenant_identity on public.quotes;
+create trigger quotes_tenant_identity
+before insert or update of job_id on public.quotes
+for each row execute function public.sync_document_tenant_identity();
+
+drop trigger if exists invoices_tenant_identity on public.invoices;
+create trigger invoices_tenant_identity
+before insert or update of job_id on public.invoices
+for each row execute function public.sync_document_tenant_identity();
+
+update public.job_cards j
+set user_id=b.user_id
+from public.bookings b
+where j.booking_id=b.id and j.user_id is null;
+
+update public.quotes q
+set user_id=j.user_id, garage_id=j.garage_id
+from public.job_cards j
+where q.job_id=j.id and (q.user_id is null or q.garage_id is distinct from j.garage_id);
+
+update public.invoices i
+set user_id=j.user_id, garage_id=j.garage_id
+from public.job_cards j
+where i.job_id=j.id and (i.user_id is null or i.garage_id is distinct from j.garage_id);
+
+-- Remove the single-tenant global stock slug constraint; slug uniqueness is per garage.
+alter table public.stock_vehicles drop constraint if exists stock_vehicles_slug_key;
+create unique index if not exists stock_vehicles_garage_slug_uidx
+on public.stock_vehicles(garage_id,slug);
+
+-- RLS: authorization lives in Postgres, not just in UI filters.
+alter table public.garages enable row level security;
+alter table public.garage_memberships enable row level security;
+
+drop policy if exists "public read active garages" on public.garages;
+create policy "public read active garages"
+on public.garages for select
+to anon,authenticated
+using (status in ('trial','active'));
+
+drop policy if exists "garage managers update garage" on public.garages;
+create policy "garage managers update garage"
+on public.garages for update
+to authenticated
+using (private.is_garage_manager(id))
+with check (private.is_garage_manager(id));
+
+drop policy if exists "members read memberships" on public.garage_memberships;
+create policy "members read memberships"
+on public.garage_memberships for select
+to authenticated
+using (
+  user_id=(select auth.uid())
+  or private.is_garage_manager(garage_id)
+);
+
+drop policy if exists "managers insert memberships" on public.garage_memberships;
+create policy "managers insert memberships"
+on public.garage_memberships for insert
+to authenticated
+with check (private.is_garage_manager(garage_id));
+
+drop policy if exists "managers update memberships" on public.garage_memberships;
+create policy "managers update memberships"
+on public.garage_memberships for update
+to authenticated
+using (private.is_garage_manager(garage_id))
+with check (private.is_garage_manager(garage_id));
+
+drop policy if exists "managers delete memberships" on public.garage_memberships;
+create policy "managers delete memberships"
+on public.garage_memberships for delete
+to authenticated
+using (private.is_garage_manager(garage_id));
+
+-- Replace legacy broad staff policies.
+drop policy if exists "authenticated staff can read bookings" on public.bookings;
+drop policy if exists "authenticated staff can update bookings" on public.bookings;
+drop policy if exists "staff can read bookings" on public.bookings;
+drop policy if exists "staff can update bookings" on public.bookings;
+drop policy if exists "authenticated staff manage customers" on public.customers;
+drop policy if exists "staff manage customers" on public.customers;
+drop policy if exists "authenticated staff manage customer vehicles" on public.vehicles;
+drop policy if exists "staff manage customer vehicles" on public.vehicles;
+drop policy if exists "authenticated staff manage stock" on public.stock_vehicles;
+drop policy if exists "staff manage stock" on public.stock_vehicles;
+drop policy if exists "authenticated staff manage job cards" on public.job_cards;
+drop policy if exists "staff manage job cards" on public.job_cards;
+drop policy if exists "authenticated staff manage quotes" on public.quotes;
+drop policy if exists "staff manage quotes" on public.quotes;
+drop policy if exists "authenticated staff manage invoices" on public.invoices;
+drop policy if exists "staff manage invoices" on public.invoices;
+
+drop policy if exists "public can create booking requests" on public.bookings;
+create policy "public can create booking requests"
+on public.bookings for insert
+to anon,authenticated
+with check (
+  exists (
+    select 1 from public.garages g
+    where g.id=garage_id
+      and g.status in ('trial','active')
+      and g.public_booking=true
+  )
+  and (user_id is null or user_id=(select auth.uid()))
+);
+
+drop policy if exists "garage staff read bookings" on public.bookings;
+create policy "garage staff read bookings"
+on public.bookings for select
+to authenticated
+using (
+  private.is_garage_member(garage_id)
+  or user_id=(select auth.uid())
+);
+
+drop policy if exists "garage staff update bookings" on public.bookings;
+create policy "garage staff update bookings"
+on public.bookings for update
+to authenticated
+using (private.is_garage_member(garage_id))
+with check (private.is_garage_member(garage_id));
+
+drop policy if exists "garage staff manage customers" on public.customers;
+create policy "garage staff manage customers"
+on public.customers for all
+to authenticated
+using (private.is_garage_member(garage_id))
+with check (private.is_garage_member(garage_id));
+
+drop policy if exists "garage staff manage vehicles" on public.vehicles;
+create policy "garage staff manage vehicles"
+on public.vehicles for all
+to authenticated
+using (private.is_garage_member(garage_id))
+with check (private.is_garage_member(garage_id));
+
+drop policy if exists "public can browse available stock" on public.stock_vehicles;
+drop policy if exists "public browse active garage stock" on public.stock_vehicles;
+create policy "public browse active garage stock"
+on public.stock_vehicles for select
+to anon,authenticated
+using (
+  status in ('available','reserved')
+  and exists (
+    select 1 from public.garages g
+    where g.id=garage_id
+      and g.status in ('trial','active')
+      and g.public_showroom=true
+  )
+);
+
+drop policy if exists "garage staff manage stock" on public.stock_vehicles;
+create policy "garage staff manage stock"
+on public.stock_vehicles for all
+to authenticated
+using (private.is_garage_member(garage_id))
+with check (private.is_garage_member(garage_id));
+
+drop policy if exists "garage staff manage job cards" on public.job_cards;
+create policy "garage staff manage job cards"
+on public.job_cards for all
+to authenticated
+using (private.is_garage_member(garage_id))
+with check (private.is_garage_member(garage_id));
+
+drop policy if exists "customer read own job cards" on public.job_cards;
+create policy "customer read own job cards"
+on public.job_cards for select
+to authenticated
+using (
+  private.is_garage_member(garage_id)
+  or user_id=(select auth.uid())
+);
+
+drop policy if exists "garage staff manage quotes" on public.quotes;
+create policy "garage staff manage quotes"
+on public.quotes for all
+to authenticated
+using (private.is_garage_member(garage_id))
+with check (private.is_garage_member(garage_id));
+
+drop policy if exists "customer read own quotes" on public.quotes;
+create policy "customer read own quotes"
+on public.quotes for select
+to authenticated
+using (
+  private.is_garage_member(garage_id)
+  or user_id=(select auth.uid())
+);
+
+drop policy if exists "garage staff manage invoices" on public.invoices;
+create policy "garage staff manage invoices"
+on public.invoices for all
+to authenticated
+using (private.is_garage_member(garage_id))
+with check (private.is_garage_member(garage_id));
+
+drop policy if exists "customer read own invoices" on public.invoices;
+create policy "customer read own invoices"
+on public.invoices for select
+to authenticated
+using (
+  private.is_garage_member(garage_id)
+  or user_id=(select auth.uid())
+);
+
+-- Optional workshop-operation tables created in later phases.
+do $$
+begin
+  if to_regclass('public.job_cost_items') is not null then
+    execute 'create index if not exists job_cost_items_garage_id_idx on public.job_cost_items(garage_id)';
+    execute 'alter table public.job_cost_items alter column garage_id set default public.default_garage_id()';
+    execute 'alter table public.job_cost_items alter column garage_id set not null';
+    execute 'drop policy if exists "staff manage job cost items" on public.job_cost_items';
+    execute 'drop policy if exists "garage staff manage job cost items" on public.job_cost_items';
+    execute 'create policy "garage staff manage job cost items" on public.job_cost_items for all to authenticated using (private.is_garage_member(garage_id)) with check (private.is_garage_member(garage_id))';
+  end if;
+
+  if to_regclass('public.inventory_parts') is not null then
+    execute 'create index if not exists inventory_parts_garage_id_idx on public.inventory_parts(garage_id)';
+    execute 'alter table public.inventory_parts alter column garage_id set default public.default_garage_id()';
+    execute 'alter table public.inventory_parts alter column garage_id set not null';
+    execute 'drop policy if exists "staff manage inventory parts" on public.inventory_parts';
+    execute 'drop policy if exists "garage staff manage inventory parts" on public.inventory_parts';
+    execute 'create policy "garage staff manage inventory parts" on public.inventory_parts for all to authenticated using (private.is_garage_member(garage_id)) with check (private.is_garage_member(garage_id))';
+  end if;
+
+  if to_regclass('public.inventory_movements') is not null then
+    execute 'create index if not exists inventory_movements_garage_id_idx on public.inventory_movements(garage_id)';
+    execute 'alter table public.inventory_movements alter column garage_id set default public.default_garage_id()';
+    execute 'alter table public.inventory_movements alter column garage_id set not null';
+    execute 'drop policy if exists "staff manage inventory movements" on public.inventory_movements';
+    execute 'drop policy if exists "garage staff manage inventory movements" on public.inventory_movements';
+    execute 'create policy "garage staff manage inventory movements" on public.inventory_movements for all to authenticated using (private.is_garage_member(garage_id)) with check (private.is_garage_member(garage_id))';
+  end if;
+end $$;
+
+-- Tenant-aware stock photo writes. Public image reads remain available for public showroom adverts.
+drop policy if exists "staff upload stock photos" on storage.objects;
+drop policy if exists "staff update stock photos" on storage.objects;
+drop policy if exists "staff delete stock photos" on storage.objects;
+
+create policy "garage staff upload stock photos"
+on storage.objects for insert
+to authenticated
+with check (
+  bucket_id='stock-photos'
+  and array_length(storage.foldername(name),1)>=1
+  and private.is_garage_member((storage.foldername(name))[1]::uuid)
+);
+
+create policy "garage staff update stock photos"
+on storage.objects for update
+to authenticated
+using (
+  bucket_id='stock-photos'
+  and array_length(storage.foldername(name),1)>=1
+  and private.is_garage_member((storage.foldername(name))[1]::uuid)
+)
+with check (
+  bucket_id='stock-photos'
+  and array_length(storage.foldername(name),1)>=1
+  and private.is_garage_member((storage.foldername(name))[1]::uuid)
+);
+
+create policy "garage staff delete stock photos"
+on storage.objects for delete
+to authenticated
+using (
+  bucket_id='stock-photos'
+  and array_length(storage.foldername(name),1)>=1
+  and private.is_garage_member((storage.foldername(name))[1]::uuid)
+);
+
+-- Data API exposure is explicit because Supabase no longer exposes new public tables automatically.
+grant select on public.garages to anon,authenticated;
+grant select,insert,update,delete on public.garage_memberships to authenticated;
+
+-- Timestamps.
+drop trigger if exists garages_updated_at on public.garages;
+create trigger garages_updated_at
+before update on public.garages
+for each row execute function public.set_updated_at();
+
+drop trigger if exists garage_memberships_updated_at on public.garage_memberships;
+create trigger garage_memberships_updated_at
+before update on public.garage_memberships
+for each row execute function public.set_updated_at();
+
+-- Quick verification queries to run after activation:
+-- select id,slug,name,status,plan from public.garages;
+-- select garage_id,user_id,role,active from public.garage_memberships;
+-- select count(*) from public.bookings where garage_id is null; -- must be 0
+-- select count(*) from public.stock_vehicles where garage_id is null; -- must be 0
