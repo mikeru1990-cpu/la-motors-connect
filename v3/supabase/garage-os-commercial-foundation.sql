@@ -105,6 +105,45 @@ on public.garage_memberships(user_id);
 create index if not exists garage_memberships_garage_id_idx
 on public.garage_memberships(garage_id);
 
+create table if not exists public.garage_user_preferences (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  active_garage_id uuid references public.garages(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.garage_user_preferences enable row level security;
+
+drop policy if exists "users read own garage preference" on public.garage_user_preferences;
+create policy "users read own garage preference"
+on public.garage_user_preferences for select
+to authenticated
+using (user_id=(select auth.uid()));
+
+drop policy if exists "users insert own garage preference" on public.garage_user_preferences;
+create policy "users insert own garage preference"
+on public.garage_user_preferences for insert
+to authenticated
+with check (
+  user_id=(select auth.uid())
+  and (
+    active_garage_id is null
+    or private.is_garage_member(active_garage_id)
+  )
+);
+
+drop policy if exists "users update own garage preference" on public.garage_user_preferences;
+create policy "users update own garage preference"
+on public.garage_user_preferences for update
+to authenticated
+using (user_id=(select auth.uid()))
+with check (
+  user_id=(select auth.uid())
+  and (
+    active_garage_id is null
+    or private.is_garage_member(active_garage_id)
+  )
+);
+
 alter table public.garages add column if not exists created_by uuid references auth.users(id) on delete set null;
 alter table public.garage_memberships add column if not exists email text;
 alter table public.garage_memberships add column if not exists display_name text;
@@ -184,6 +223,110 @@ revoke all on function private.is_garage_manager(uuid) from public;
 grant execute on function private.is_garage_member(uuid) to authenticated;
 grant execute on function private.is_garage_manager(uuid) to authenticated;
 
+create or replace function private.active_garage_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path=''
+as $
+  select coalesce(
+    (
+      select p.active_garage_id
+      from public.garage_user_preferences p
+      join public.garage_memberships gm
+        on gm.garage_id=p.active_garage_id
+       and gm.user_id=(select auth.uid())
+       and gm.active=true
+      where p.user_id=(select auth.uid())
+      limit 1
+    ),
+    (
+      select gm.garage_id
+      from public.garage_memberships gm
+      where gm.user_id=(select auth.uid())
+        and gm.active=true
+      order by gm.created_at
+      limit 1
+    )
+  );
+$;
+
+create or replace function private.garage_role(target_garage uuid)
+returns text
+language sql
+stable
+security definer
+set search_path=''
+as $
+  select gm.role
+  from public.garage_memberships gm
+  where gm.garage_id=target_garage
+    and gm.user_id=(select auth.uid())
+    and gm.active=true
+  limit 1;
+$;
+
+create or replace function private.has_garage_permission(target_garage uuid, permission_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path=''
+as $
+  select case private.garage_role(target_garage)
+    when 'owner' then true
+    when 'manager' then true
+    when 'service_advisor' then permission_name = any(array['dashboard','workshop','customers','finance','parts','purchasing','follow_up'])
+    when 'technician' then permission_name = any(array['dashboard','workshop','customers','parts'])
+    when 'sales' then permission_name = any(array['dashboard','customers','sales','stock','follow_up'])
+    when 'staff' then permission_name = any(array['dashboard','workshop','customers','parts','follow_up'])
+    when 'viewer' then permission_name = any(array['dashboard','performance'])
+    else false
+  end;
+$;
+
+revoke all on function private.active_garage_id() from public;
+revoke all on function private.garage_role(uuid) from public;
+revoke all on function private.has_garage_permission(uuid,text) from public;
+grant execute on function private.active_garage_id() to authenticated;
+grant execute on function private.garage_role(uuid) to authenticated;
+grant execute on function private.has_garage_permission(uuid,text) to authenticated;
+
+create or replace function public.active_garage_id()
+returns uuid
+language sql
+stable
+security invoker
+set search_path=public
+as $
+  select private.active_garage_id();
+$;
+
+grant execute on function public.active_garage_id() to authenticated;
+
+create or replace function public.set_active_garage(target_garage uuid)
+returns uuid
+language plpgsql
+security invoker
+set search_path=public
+as $
+begin
+  if not private.is_garage_member(target_garage) then
+    raise exception 'You do not belong to this garage';
+  end if;
+
+  insert into public.garage_user_preferences(user_id,active_garage_id,updated_at)
+  values((select auth.uid()),target_garage,now())
+  on conflict(user_id)
+  do update set active_garage_id=excluded.active_garage_id,updated_at=now();
+
+  return target_garage;
+end;
+$;
+
+grant execute on function public.set_active_garage(uuid) to authenticated;
+
 create or replace function public.default_garage_id()
 returns uuid
 language sql
@@ -192,14 +335,7 @@ security invoker
 set search_path=public
 as $
   select coalesce(
-    (
-      select gm.garage_id
-      from public.garage_memberships gm
-      where gm.user_id=(select auth.uid())
-        and gm.active=true
-      order by gm.created_at
-      limit 1
-    ),
+    private.active_garage_id(),
     (
       select g.id
       from public.garages g
@@ -755,6 +891,7 @@ grant select on public.garages to anon,authenticated;
 grant insert,update on public.garages to authenticated;
 grant select,insert,update,delete on public.garage_memberships to authenticated;
 grant select,insert,update,delete on public.garage_invites to authenticated;
+grant select,insert,update on public.garage_user_preferences to authenticated;
 
 -- Timestamps.
 drop trigger if exists garages_updated_at on public.garages;
@@ -770,6 +907,11 @@ for each row execute function public.set_updated_at();
 drop trigger if exists garage_invites_updated_at on public.garage_invites;
 create trigger garage_invites_updated_at
 before update on public.garage_invites
+for each row execute function public.set_updated_at();
+
+drop trigger if exists garage_user_preferences_updated_at on public.garage_user_preferences;
+create trigger garage_user_preferences_updated_at
+before update on public.garage_user_preferences
 for each row execute function public.set_updated_at();
 
 -- Quick verification queries to run after activation:
