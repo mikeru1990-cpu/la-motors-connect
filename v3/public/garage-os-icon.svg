@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="88" fill="#07111A"/>
+<path d="M68 326h376l-31-92c-8-24-28-41-53-46l-77-16c-19-4-39-4-58 0l-72 15c-27 6-49 25-57 52L68 326Z" fill="none" stroke="#159FFF" stroke-width="22" stroke-linejoin="round"/>
+<path d="M126 326h260" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+<circle cx="156" cy="335" r="39" fill="#07111A" stroke="#FFFFFF" stroke-width="16"/>
+<circle cx="356" cy="335" r="39" fill="#07111A" stroke="#FFFFFF" stroke-width="16"/>
+<text x="256" y="132" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="86" font-weight="800" fill="#FFFFFF">GOS</text>
+<path d="M128 408h256" stroke="#159FFF" stroke-width="12" stroke-linecap="round"/>
+</svg>
