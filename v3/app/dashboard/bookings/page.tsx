@@ -44,7 +44,7 @@ export default function BookingInbox(){
   }catch(e:any){setMessage(e?.message||'Could not confirm this booking.')}finally{setWorking('')}
  }
 
- const workshopBookings=bookings.filter(b=>!(b.service==='Vehicle Viewing'||/part exchange|part-exchange|px\\b/i.test(b.notes||'')));const counts={pending:workshopBookings.filter(b=>b.status==='pending').length,confirmed:workshopBookings.filter(b=>b.status==='confirmed').length,cancelled:workshopBookings.filter(b=>b.status==='cancelled').length};
+ const workshopBookings=bookings.filter(b=>!(b.service==='Vehicle Viewing'||b.service==='Vehicle Sourcing'||b.service==='Part Exchange Valuation'||/part exchange|part-exchange|px\\b/i.test(b.notes||'')));const counts={pending:workshopBookings.filter(b=>b.status==='pending').length,confirmed:workshopBookings.filter(b=>b.status==='confirmed').length,cancelled:workshopBookings.filter(b=>b.status==='cancelled').length};
  const shown=workshopBookings.filter(b=>filter==='all'||b.status===filter);
 
  if(!ready)return <main className="dashLoading">Loading booking inbox…</main>;
