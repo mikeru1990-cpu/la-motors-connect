@@ -18,8 +18,8 @@ function Brand({garage}:{garage:GarageProfile|null}){const current=!garage||gara
 
 export default function SiteChrome({children}:{children:React.ReactNode}){
  const path=usePathname();const supabase=useMemo(()=>getBrowserSupabase(),[]);const[garage,setGarage]=useState<GarageProfile|null>(null);
- useEffect(()=>{let mounted=true;(async()=>{if(!supabase)return;const{garage}=await getPublicGarage(supabase);if(mounted&&garage)setGarage(garage)})();return()=>{mounted=false}},[supabase]);
- const appShell=path.startsWith('/dashboard')||path.startsWith('/garage-os')||path.startsWith('/join/')||path.startsWith('/staff-reset');if(appShell)return <>{children}</>;
+ useEffect(()=>{let mounted=true;(async()=>{if(!supabase)return;const q=new URLSearchParams(window.location.search);const requested=q.get('garage')||DEFAULT_GARAGE_SLUG;const{garage}=await getPublicGarage(supabase,requested);if(mounted)setGarage(garage)})();return()=>{mounted=false}},[supabase,path]);
+ const appShell=path.startsWith('/dashboard')||path.startsWith('/garage-os')||path.startsWith('/join/')||path.startsWith('/staff-reset')||path.startsWith('/g/');if(appShell)return <>{children}</>;
  const phone=garage?.phone||'07484 770941',tel=phone.replace(/[^0-9+]/g,''),town=garage?.town||'Stroud',address=garageAddress(garage)||'Unit 2 Butterrow Hill, Bowbridge, Stroud, GL5 2EE';
  const visibleNav=nav.filter(n=>n.href!=='/cars'||garage?.public_showroom!==false).filter(n=>n.href!=='/booking'||garage?.public_booking!==false).filter(n=>n.href!=='/my-garage'||garage?.customer_portal!==false);
  const style={'--tenant-primary':garage?.primary_color||'#07111A','--tenant-accent':garage?.accent_color||'#159FFF'} as React.CSSProperties;
