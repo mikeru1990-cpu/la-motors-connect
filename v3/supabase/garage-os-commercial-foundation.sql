@@ -183,6 +183,46 @@ create index if not exists garage_invites_garage_id_idx on public.garage_invites
 create index if not exists garage_invites_email_idx on public.garage_invites(lower(email));
 create index if not exists garage_invites_token_idx on public.garage_invites(token);
 
+create table if not exists public.garage_services (
+  id uuid primary key default gen_random_uuid(),
+  garage_id uuid not null references public.garages(id) on delete cascade,
+  code text not null,
+  name text not null,
+  booking_value text not null,
+  description text not null default '',
+  price_label text not null default 'Quote',
+  secondary_label text not null default '',
+  cta_label text not null default 'Book Now',
+  enabled boolean not null default true,
+  online_booking boolean not null default true,
+  featured boolean not null default false,
+  sort_order integer not null default 100,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (garage_id,code)
+);
+
+create index if not exists garage_services_garage_id_idx on public.garage_services(garage_id);
+create index if not exists garage_services_booking_value_idx on public.garage_services(garage_id,booking_value);
+
+insert into public.garage_services
+  (garage_id,code,name,booking_value,description,price_label,secondary_label,cta_label,enabled,online_booking,featured,sort_order)
+values
+  ('10000000-0000-0000-0000-000000000001','KEY','Car Keys','Car Keys','Replacement, spare and lost keys with cutting, coding and immobiliser programming.','From £69','Blade £69 · Remote £99','Book Car Keys',true,true,true,10),
+  ('10000000-0000-0000-0000-000000000001','A/C','Air-Con Re-Gas','Air-Con','Professional air-conditioning re-gas for older and newer refrigerant systems.','From £50','R134a £50 · R1234yf £80','Book Air-Con',true,true,true,20),
+  ('10000000-0000-0000-0000-000000000001','DIA','Diagnostics','Diagnostics','Fault finding for warning lights, electrical problems and issues that are hard to diagnose.','Quote','Warning lights · electrical faults','Book Diagnostics',true,true,false,30),
+  ('10000000-0000-0000-0000-000000000001','SRV','Servicing','Servicing & Repairs','Routine maintenance and servicing matched to the vehicle and its actual requirements.','Quote','Interim · full · maintenance','Book a Service',true,true,false,40),
+  ('10000000-0000-0000-0000-000000000001','REP','Repairs','Servicing & Repairs','Mechanical repairs with clear advice before work begins and pricing based on the job.','Quote','Brakes · suspension · batteries','Book a Repair',true,true,false,50),
+  ('10000000-0000-0000-0000-000000000001','MOT','MOT','MOT Interest','MOT testing is planned. Leave your details and the garage can contact you when bookings open.','Coming soon','Register interest now','Register Interest',true,true,false,60)
+on conflict (garage_id,code) do update set
+  name=excluded.name,
+  booking_value=excluded.booking_value,
+  description=excluded.description,
+  price_label=excluded.price_label,
+  secondary_label=excluded.secondary_label,
+  cta_label=excluded.cta_label,
+  sort_order=excluded.sort_order;
+
 -- Preserve existing staff as owners of tenant #1 so no current staff login loses access.
 do $$
 begin
@@ -1132,6 +1172,35 @@ create trigger protect_garage_invite_update
 before update on public.garage_invites
 for each row execute function public.protect_garage_invite_update();
 
+alter table public.garage_services enable row level security;
+
+drop policy if exists "public read enabled garage services" on public.garage_services;
+create policy "public read enabled garage services"
+on public.garage_services for select
+to anon,authenticated
+using (
+  enabled=true
+  and exists (
+    select 1 from public.garages g
+    where g.id=garage_id
+      and g.status='active'
+      and g.public_booking=true
+  )
+);
+
+drop policy if exists "garage managers manage services" on public.garage_services;
+create policy "garage managers manage services"
+on public.garage_services for all
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+)
+with check (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
+
 -- Replace legacy broad staff policies.
 drop policy if exists "authenticated staff can read bookings" on public.bookings;
 drop policy if exists "authenticated staff can update bookings" on public.bookings;
@@ -1514,6 +1583,8 @@ grant insert,update on public.garages to authenticated;
 grant select,insert,update,delete on public.garage_memberships to authenticated;
 grant select,insert,update,delete on public.garage_invites to authenticated;
 grant select,insert,update on public.garage_user_preferences to authenticated;
+grant select on public.garage_services to anon,authenticated;
+grant insert,update,delete on public.garage_services to authenticated;
 grant select,insert,update,delete on public.job_checkins to authenticated;
 grant select on public.garage_notifications to authenticated;
 grant select,insert,delete on public.garage_notification_reads to authenticated;
@@ -1553,6 +1624,11 @@ for each row execute function public.set_updated_at();
 drop trigger if exists garage_user_preferences_updated_at on public.garage_user_preferences;
 create trigger garage_user_preferences_updated_at
 before update on public.garage_user_preferences
+for each row execute function public.set_updated_at();
+
+drop trigger if exists garage_services_updated_at on public.garage_services;
+create trigger garage_services_updated_at
+before update on public.garage_services
 for each row execute function public.set_updated_at();
 
 -- Quick verification queries to run after activation:
