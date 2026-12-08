@@ -1,0 +1,21 @@
+name: Garage OS 313 validation
+on:
+  push:
+    branches: [garage-os-313-tenant-safety]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: node --test tests/booking-tenant-safety.test.cjs
+      - run: npx tsc --noEmit
