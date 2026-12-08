@@ -43,3 +43,7 @@
 .customerHistoryJob{display:flex;align-items:center;gap:12px}.customerHistoryJob .regPlate{font-size:9px;padding:6px 8px}.customerHistoryJob h3{font-size:12px;margin:0 0 3px}.customerHistoryJob p{margin:0;color:#8e9aa3;font-size:8px;line-height:1.4}
 .customerHistoryCard>strong{font-size:15px;white-space:nowrap}
 @media(max-width:650px){.customerHistoryCard{grid-template-columns:1fr auto;gap:10px}.customerHistoryDate{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.customerHistoryDate b{margin:0}.customerHistoryJob{align-items:flex-start}.customerHistoryCard>strong{align-self:start}}
+
+.portalPublicLinks{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0 4px}.portalPublicLinks a{border:1px solid #cdd8df;background:#fff;color:#087fc9;padding:8px 10px;font-size:8px;font-weight:900;text-decoration:none}
+.showroomPublicNote{display:flex;justify-content:space-between;gap:16px;align-items:center;background:#edf8ff;border:1px solid #c8e5f7;border-left:4px solid #159fff;padding:11px 13px;margin-bottom:12px}.showroomPublicNote>div{display:grid;gap:3px}.showroomPublicNote b{font-size:9px;color:#173242}.showroomPublicNote span{font-size:8px;color:#647984}.showroomPublicNote>a{white-space:nowrap;color:#087fc9;font-size:8px;font-weight:900;text-decoration:none}
+@media(max-width:650px){.showroomPublicNote{align-items:flex-start;flex-direction:column}.portalPublicLinks{display:grid;grid-template-columns:1fr}}
