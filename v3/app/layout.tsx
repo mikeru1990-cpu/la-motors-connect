@@ -12,9 +12,12 @@ import './quality-pass.css';
 import './premium-v2.css';
 import './navigation-system.css';
 import SiteChrome from './site-chrome';
+import PwaRegister from './pwa-register';
+import type {Metadata,Viewport} from 'next';
 
-export const metadata={title:'L.A Motors Stroud Ltd',description:'Automotive specialists, workshop services and quality used vehicles in Stroud.'};
+export const metadata:Metadata={title:{default:'L.A Motors Stroud Ltd',template:'%s | L.A Motors'},description:'Automotive specialists, workshop services and quality used vehicles in Stroud.',applicationName:'Garage OS',manifest:'/manifest.webmanifest',icons:{icon:'/garage-os-icon.svg'},appleWebApp:{capable:true,title:'Garage OS',statusBarStyle:'black-translucent'},formatDetection:{telephone:true}};
+export const viewport:Viewport={themeColor:'#07111A',viewportFit:'cover'};
 
 export default function RootLayout({children}:{children:React.ReactNode}){
- return <html lang="en"><body><SiteChrome>{children}</SiteChrome></body></html>
+ return <html lang="en"><body><PwaRegister/><SiteChrome>{children}</SiteChrome></body></html>
 }
