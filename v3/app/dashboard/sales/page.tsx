@@ -19,7 +19,7 @@ const stageInfo:Record<Stage,{label:string;hint:string}>={
 function cleanPhone(v:string){return (v||'').replace(/[^0-9+]/g,'')}
 function whatsappPhone(v:string){const p=cleanPhone(v);return p.startsWith('0')?'44'+p.slice(1):p.replace(/^\+/,'')}
 function dateLabel(v:string){const d=new Date(v.slice(0,10)+'T12:00:00');return Number.isNaN(d.getTime())?v:d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}
-function isPartExchange(b:Booking){return /part exchange|part-exchange|px\b/i.test(b.notes||'')}
+function isPartExchange(b:Booking){return b.service==='Part Exchange Valuation'||/part exchange|part-exchange|px\b/i.test(b.notes||'')}
 function isSalesLead(b:Booking){return b.service==='Vehicle Viewing'||b.service==='Vehicle Sourcing'||isPartExchange(b)}
 function vehicleName(b:Booking){return b.vehicle||b.registration||'Vehicle enquiry'}
 
@@ -51,7 +51,11 @@ export default function SalesLeads(){
  }
 
  function matchStock(b:Booking){
-  const name=vehicleName(b).toLowerCase();
+  let name=vehicleName(b).toLowerCase();
+  if(b.service==='Vehicle Sourcing')return null;
+  if(b.service==='Part Exchange Valuation'){
+   const match=(b.notes||'').match(/Interested vehicle:\s*([^\n]+)/i);if(!match)return null;name=match[1].trim().toLowerCase();
+  }
   return stock.find(s=>name.includes((s.make+' '+s.model).toLowerCase()))||null;
  }
 
@@ -81,7 +85,7 @@ export default function SalesLeads(){
   </section>
 
   <section className="salesLeadList">
-   {shown.length===0?<div className="workshopEmpty">No sales leads in this view.</div>:shown.map(l=>{const tel=cleanPhone(l.phone),wp=whatsappPhone(l.phone),car=matchStock(l),partEx=isPartExchange(l),st=(l.status as Stage);const sourcing=l.service==='Vehicle Sourcing';const msg='Hi '+l.customer_name+", it's Liam from L.A Motors Stroud regarding "+vehicleName(l)+'. '+(sourcing?'Thanks for your vehicle sourcing request. I am reviewing what you are looking for. ':partEx?'Thanks for your part-exchange enquiry. ':'Thanks for your vehicle enquiry. ')+(sourcing?'I will be in touch if I can help with a suitable car.':'Let me know if you would like to arrange a viewing or discuss the details.')+' Thanks, Liam.';return <article className={'salesLeadCard lead-'+l.status} key={l.id}>
+   {shown.length===0?<div className="workshopEmpty">No sales leads in this view.</div>:shown.map(l=>{const tel=cleanPhone(l.phone),wp=whatsappPhone(l.phone),car=matchStock(l),partEx=isPartExchange(l),st=(l.status as Stage);const sourcing=l.service==='Vehicle Sourcing';const valuation=l.service==='Part Exchange Valuation';const msg='Hi '+l.customer_name+", it's Liam from L.A Motors Stroud regarding "+vehicleName(l)+'. '+(sourcing?'Thanks for your vehicle sourcing request. I am reviewing what you are looking for. ':valuation?'Thanks for your part-exchange valuation request. I am reviewing the details of your current car. ':partEx?'Thanks for your part-exchange enquiry. ':'Thanks for your vehicle enquiry. ')+(sourcing?'I will be in touch if I can help with a suitable car.':valuation?'I will be in touch to discuss the valuation and next steps.':'Let me know if you would like to arrange a viewing or discuss the details.')+' Thanks, Liam.';return <article className={'salesLeadCard lead-'+l.status} key={l.id}>
     <div className="salesLeadMain">
      <div className="salesLeadVehicle"><span className="salesLeadType">{l.service==='Vehicle Sourcing'?'VEHICLE SOURCING':partEx?'PART EXCHANGE':'VIEWING'}</span><h2>{vehicleName(l)}</h2><p>{l.registration&&l.registration!=='STOCK ENQUIRY'?l.registration:'Stock enquiry'}{car?.price?' · £'+Number(car.price).toLocaleString():''}</p>{car&&<Link href={'/cars/'+car.slug}>View advert →</Link>}</div>
      <div className="salesLeadCustomer"><small>CUSTOMER</small><b>{l.customer_name}</b><span>{l.phone}</span><div>{tel&&<a href={'tel:'+tel}>Call</a>}{wp&&<a target="_blank" rel="noreferrer" href={'https://wa.me/'+wp+'?text='+encodeURIComponent(msg)}>WhatsApp</a>}{l.phone&&<a href={'sms:'+l.phone+'?body='+encodeURIComponent(msg)}>Text</a>}</div></div>
