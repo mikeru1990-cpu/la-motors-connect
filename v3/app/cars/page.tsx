@@ -2,10 +2,11 @@ import Link from 'next/link';
 import {getSupabase} from '../../lib/supabase';
 import {DEMO_STOCK} from '../../lib/demo-stock';
 import ShowroomBrowser from './ShowroomBrowser';
+import {getPublicGarage} from '../../lib/garage-os';
 
 export default async function Cars(){
  const supabase=getSupabase();let managedCars:any[]=[];
- if(supabase){const {data}=await supabase.from('stock_vehicles').select('slug,make,model,derivative,year,price,mileage,fuel,gearbox,featured,status,image_urls').order('created_at',{ascending:false});managedCars=data||[]}
+ if(supabase){const{garage}=await getPublicGarage(supabase);let query=supabase.from('stock_vehicles').select('slug,make,model,derivative,year,price,mileage,fuel,gearbox,featured,status,image_urls').order('created_at',{ascending:false});if(garage?.id)query=query.eq('garage_id',garage.id);const{data}=await query;managedCars=data||[]}
  const managedKeys=new Set(managedCars.map(c=>`${String(c.make).toLowerCase()}|${String(c.model).toLowerCase()}|${c.year||''}`));
  const liveCars=managedCars.filter(c=>['available','reserved'].includes(c.status));
  const demoCars=DEMO_STOCK.filter(c=>!managedKeys.has(`${c.make.toLowerCase()}|${c.model.toLowerCase()}|${c.year||''}`)).map(c=>({...c,externalOnly:true}));
