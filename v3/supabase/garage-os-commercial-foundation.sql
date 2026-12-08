@@ -571,8 +571,13 @@ with check (
   exists (
     select 1 from public.garages g
     where g.id=garage_id
-      and g.status in ('trial','active')
-      and g.public_booking=true
+      and g.status='active'
+      and (
+        (service in ('Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest') and g.public_booking=true)
+        or (service='Vehicle Viewing' and g.public_showroom=true)
+        or (service='Vehicle Sourcing' and g.vehicle_sourcing=true)
+        or (service='Part Exchange Valuation' and g.part_exchange=true)
+      )
   )
   and (user_id is null or user_id=(select auth.uid()))
 );
