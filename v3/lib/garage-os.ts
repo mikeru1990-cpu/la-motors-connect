@@ -79,3 +79,44 @@ export function garageAddress(garage:GarageProfile|null|undefined){
  if(!garage)return '';
  return [garage.address_line_1,garage.address_line_2,garage.town,garage.postcode].filter(Boolean).join(', ');
 }
+
+
+export type GaragePermission=
+ 'dashboard'|'workshop'|'customers'|'sales'|'stock'|'finance'|'parts'|'purchasing'|'follow_up'|'performance'|'settings'|'team';
+
+const rolePermissions:Record<GarageRole,GaragePermission[]>={
+ owner:['dashboard','workshop','customers','sales','stock','finance','parts','purchasing','follow_up','performance','settings','team'],
+ manager:['dashboard','workshop','customers','sales','stock','finance','parts','purchasing','follow_up','performance','settings','team'],
+ service_advisor:['dashboard','workshop','customers','finance','parts','purchasing','follow_up'],
+ technician:['dashboard','workshop','customers','parts'],
+ sales:['dashboard','customers','sales','stock','follow_up'],
+ staff:['dashboard','workshop','customers','parts','follow_up'],
+ viewer:['dashboard','performance']
+};
+
+export function roleCan(role:GarageRole|undefined|null,permission:GaragePermission){
+ if(!role)return false;
+ return rolePermissions[role]?.includes(permission)||false;
+}
+
+export const ACTIVE_GARAGE_KEY='garage-os-active-garage';
+
+export function getStoredGarageId(){
+ if(typeof window==='undefined')return '';
+ return window.localStorage.getItem(ACTIVE_GARAGE_KEY)||'';
+}
+
+export function storeGarageId(id:string){
+ if(typeof window==='undefined')return;
+ if(id)window.localStorage.setItem(ACTIVE_GARAGE_KEY,id);
+ else window.localStorage.removeItem(ACTIVE_GARAGE_KEY);
+}
+
+export async function getActiveStaffGarage(supabase:SupabaseClient<any,any,any>){
+ const{memberships,error}=await getStaffGarages(supabase);
+ if(error)return {garage:null as GarageProfile|null,membership:null as GarageMembership|null,memberships,error};
+ const stored=getStoredGarageId();
+ const membership=memberships.find(m=>m.garage_id===stored)||memberships[0]||null;
+ if(membership&&membership.garage_id!==stored)storeGarageId(membership.garage_id);
+ return {garage:membership?oneGarage(membership.garages):null,membership,memberships,error:null};
+}
