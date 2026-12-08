@@ -1,7 +1,8 @@
 import {NextResponse} from 'next/server';
 import {getSupabase} from '../../../lib/supabase';
 
-const allowedServices=new Set(['Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest','Vehicle Viewing','Vehicle Sourcing','Part Exchange Valuation']);
+const legacyServices=new Set(['Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest']);
+const salesServices=new Set(['Vehicle Viewing','Vehicle Sourcing','Part Exchange Valuation']);
 function londonToday(){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=(type:string)=>parts.find(p=>p.type===type)?.value||'';return `${get('year')}-${get('month')}-${get('day')}`}
 function text(value:unknown,max:number){return String(value??'').trim().slice(0,max)}
 
@@ -10,7 +11,6 @@ export async function POST(request:Request){
     const body=await request.json();
     const service=text(body.service,80),registration=text(body.registration,24).toUpperCase(),preferredDate=text(body.preferred_date,10),customerName=text(body.customer_name,120),phone=text(body.phone,40),vehicle=text(body.vehicle,160),notes=text(body.notes,2000),garageSlug=text(body.garage_slug,64);
     if(!service||!registration||!preferredDate||!customerName||!phone)return NextResponse.json({ok:false,error:'Please complete all required booking details.'},{status:400});
-    if(!allowedServices.has(service))return NextResponse.json({ok:false,error:'Please choose a valid L.A Motors service.'},{status:400});
     if(!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate))return NextResponse.json({ok:false,error:'Please choose a valid preferred date.'},{status:400});
     if(preferredDate<londonToday())return NextResponse.json({ok:false,error:'Please choose today or a future date.'},{status:400});
     if(customerName.length<2)return NextResponse.json({ok:false,error:'Please enter your name.'},{status:400});
@@ -27,11 +27,22 @@ export async function POST(request:Request){
     if(garageSlug&&garageLookup.error)return NextResponse.json({ok:false,error:'This garage workspace is not available yet.'},{status:503});
     if(garageSlug&&!garageLookup.data)return NextResponse.json({ok:false,error:'This garage could not be found.'},{status:404});
     const garage=garageLookup.data as any;
+    const garageId=garage?.id||null;
+
+    let validService=salesServices.has(service);
+    if(garageId&&!salesServices.has(service)){
+      const configured=await anon.from('garage_services').select('id').eq('garage_id',garageId).eq('name',service).eq('active',true).maybeSingle();
+      if(!configured.error&&configured.data)validService=true;
+      else if(configured.error?.code==='42P01'&&!garageSlug&&legacyServices.has(service))validService=true;
+    }else if(!garageId&&!garageSlug&&legacyServices.has(service)){
+      validService=true;
+    }
+    if(!validService)return NextResponse.json({ok:false,error:'Please choose a valid service from this garage.'},{status:400});
+
     if(garage){
-      const enabled=(['Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest'].includes(service)&&garage.public_booking)||(service==='Vehicle Viewing'&&garage.public_showroom)||(service==='Vehicle Sourcing'&&garage.vehicle_sourcing)||(service==='Part Exchange Valuation'&&garage.part_exchange);
+      const enabled=(salesServices.has(service)?((service==='Vehicle Viewing'&&garage.public_showroom)||(service==='Vehicle Sourcing'&&garage.vehicle_sourcing)||(service==='Part Exchange Valuation'&&garage.part_exchange)):garage.public_booking);
       if(!enabled)return NextResponse.json({ok:false,error:'This enquiry type is not currently enabled by '+garage.name+'.'},{status:400});
     }
-    const garageId=garage?.id||null;
 
     const authHeader=request.headers.get('authorization')||'';
     const token=authHeader.startsWith('Bearer ')?authHeader.slice(7).trim():'';
