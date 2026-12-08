@@ -9,6 +9,7 @@ grant usage on schema private to authenticated;
 
 create table if not exists public.garages (
   id uuid primary key default gen_random_uuid(),
+  created_by uuid references auth.users(id) on delete set null,
   slug text not null unique,
   name text not null,
   legal_name text,
@@ -88,6 +89,9 @@ create table if not exists public.garage_memberships (
   id uuid primary key default gen_random_uuid(),
   garage_id uuid not null references public.garages(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
+  email text,
+  display_name text,
+  job_title text,
   role text not null default 'staff' check (role in ('owner','manager','service_advisor','technician','sales','staff','viewer')),
   active boolean not null default true,
   created_at timestamptz not null default now(),
@@ -101,18 +105,44 @@ on public.garage_memberships(user_id);
 create index if not exists garage_memberships_garage_id_idx
 on public.garage_memberships(garage_id);
 
+alter table public.garages add column if not exists created_by uuid references auth.users(id) on delete set null;
+alter table public.garage_memberships add column if not exists email text;
+alter table public.garage_memberships add column if not exists display_name text;
+alter table public.garage_memberships add column if not exists job_title text;
+
+create table if not exists public.garage_invites (
+  id uuid primary key default gen_random_uuid(),
+  garage_id uuid not null references public.garages(id) on delete cascade,
+  email text not null,
+  role text not null default 'staff' check (role in ('owner','manager','service_advisor','technician','sales','staff','viewer')),
+  token uuid not null default gen_random_uuid() unique,
+  status text not null default 'pending' check (status in ('pending','accepted','revoked','expired')),
+  invited_by uuid not null references auth.users(id) on delete cascade,
+  accepted_by uuid references auth.users(id) on delete set null,
+  expires_at timestamptz not null default (now()+interval '7 days'),
+  accepted_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists garage_invites_garage_id_idx on public.garage_invites(garage_id);
+create index if not exists garage_invites_email_idx on public.garage_invites(lower(email));
+create index if not exists garage_invites_token_idx on public.garage_invites(token);
+
 -- Preserve existing staff as owners of tenant #1 so no current staff login loses access.
 do $$
 begin
   if to_regclass('public.staff_users') is not null then
-    insert into public.garage_memberships(garage_id,user_id,role,active)
+    insert into public.garage_memberships(garage_id,user_id,email,role,active)
     select
       '10000000-0000-0000-0000-000000000001'::uuid,
-      user_id,
+      s.user_id,
+      u.email,
       'owner',
       true
-    from public.staff_users
-    on conflict (garage_id,user_id) do nothing;
+    from public.staff_users s
+    left join auth.users u on u.id=s.user_id
+    on conflict (garage_id,user_id) do update set email=coalesce(public.garage_memberships.email,excluded.email);
   end if;
 end $$;
 
@@ -350,6 +380,21 @@ on public.garages for select
 to anon,authenticated
 using (status in ('trial','active'));
 
+drop policy if exists "authenticated create trial garage" on public.garages;
+create policy "authenticated create trial garage"
+on public.garages for insert
+to authenticated
+with check (
+  created_by=(select auth.uid())
+  and status='trial'
+);
+
+drop policy if exists "creator read own onboarding garage" on public.garages;
+create policy "creator read own onboarding garage"
+on public.garages for select
+to authenticated
+using (created_by=(select auth.uid()));
+
 drop policy if exists "garage managers update garage" on public.garages;
 create policy "garage managers update garage"
 on public.garages for update
@@ -372,6 +417,37 @@ on public.garage_memberships for insert
 to authenticated
 with check (private.is_garage_manager(garage_id));
 
+drop policy if exists "creator creates owner membership" on public.garage_memberships;
+create policy "creator creates owner membership"
+on public.garage_memberships for insert
+to authenticated
+with check (
+  user_id=(select auth.uid())
+  and role='owner'
+  and exists (
+    select 1 from public.garages g
+    where g.id=garage_id
+      and g.created_by=(select auth.uid())
+  )
+);
+
+drop policy if exists "invitee joins garage" on public.garage_memberships;
+create policy "invitee joins garage"
+on public.garage_memberships for insert
+to authenticated
+with check (
+  user_id=(select auth.uid())
+  and exists (
+    select 1
+    from public.garage_invites i
+    where i.garage_id=garage_id
+      and i.role=role
+      and i.status='pending'
+      and i.expires_at>now()
+      and lower(i.email)=lower((select auth.jwt()->>'email'))
+  )
+);
+
 drop policy if exists "managers update memberships" on public.garage_memberships;
 create policy "managers update memberships"
 on public.garage_memberships for update
@@ -384,6 +460,81 @@ create policy "managers delete memberships"
 on public.garage_memberships for delete
 to authenticated
 using (private.is_garage_manager(garage_id));
+
+alter table public.garage_invites enable row level security;
+
+drop policy if exists "managers manage garage invites" on public.garage_invites;
+create policy "managers manage garage invites"
+on public.garage_invites for all
+to authenticated
+using (private.is_garage_manager(garage_id))
+with check (private.is_garage_manager(garage_id));
+
+drop policy if exists "invitee read own invite" on public.garage_invites;
+create policy "invitee read own invite"
+on public.garage_invites for select
+to authenticated
+using (
+  lower(email)=lower((select auth.jwt()->>'email'))
+  and status='pending'
+  and expires_at>now()
+);
+
+drop policy if exists "invitee accept own invite" on public.garage_invites;
+create policy "invitee accept own invite"
+on public.garage_invites for update
+to authenticated
+using (
+  lower(email)=lower((select auth.jwt()->>'email'))
+  and status='pending'
+  and expires_at>now()
+)
+with check (
+  lower(email)=lower((select auth.jwt()->>'email'))
+  and status='accepted'
+  and accepted_by=(select auth.uid())
+);
+
+create or replace function public.protect_garage_invite_update()
+returns trigger
+language plpgsql
+security invoker
+set search_path=public
+as $
+begin
+  if private.is_garage_manager(old.garage_id) then
+    return new;
+  end if;
+
+  if (select auth.uid()) is null
+     or lower(old.email)<>lower(coalesce((select auth.jwt()->>'email'),''))
+  then
+    raise exception 'Invite access denied';
+  end if;
+
+  if new.garage_id is distinct from old.garage_id
+     or new.email is distinct from old.email
+     or new.role is distinct from old.role
+     or new.token is distinct from old.token
+     or new.invited_by is distinct from old.invited_by
+     or new.expires_at is distinct from old.expires_at
+  then
+    raise exception 'Invite fields cannot be changed';
+  end if;
+
+  if new.status<>'accepted' or new.accepted_by is distinct from (select auth.uid()) then
+    raise exception 'Invite can only be accepted by the invited user';
+  end if;
+
+  new.accepted_at=coalesce(new.accepted_at,now());
+  return new;
+end;
+$;
+
+drop trigger if exists protect_garage_invite_update on public.garage_invites;
+create trigger protect_garage_invite_update
+before update on public.garage_invites
+for each row execute function public.protect_garage_invite_update();
 
 -- Replace legacy broad staff policies.
 drop policy if exists "authenticated staff can read bookings" on public.bookings;
@@ -587,7 +738,9 @@ using (
 
 -- Data API exposure is explicit because Supabase no longer exposes new public tables automatically.
 grant select on public.garages to anon,authenticated;
+grant insert,update on public.garages to authenticated;
 grant select,insert,update,delete on public.garage_memberships to authenticated;
+grant select,insert,update,delete on public.garage_invites to authenticated;
 
 -- Timestamps.
 drop trigger if exists garages_updated_at on public.garages;
@@ -598,6 +751,11 @@ for each row execute function public.set_updated_at();
 drop trigger if exists garage_memberships_updated_at on public.garage_memberships;
 create trigger garage_memberships_updated_at
 before update on public.garage_memberships
+for each row execute function public.set_updated_at();
+
+drop trigger if exists garage_invites_updated_at on public.garage_invites;
+create trigger garage_invites_updated_at
+before update on public.garage_invites
 for each row execute function public.set_updated_at();
 
 -- Quick verification queries to run after activation:
