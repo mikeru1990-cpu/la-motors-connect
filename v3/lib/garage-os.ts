@@ -115,8 +115,18 @@ export function storeGarageId(id:string){
 export async function getActiveStaffGarage(supabase:SupabaseClient<any,any,any>){
  const{memberships,error}=await getStaffGarages(supabase);
  if(error)return {garage:null as GarageProfile|null,membership:null as GarageMembership|null,memberships,error};
- const stored=getStoredGarageId();
- const membership=memberships.find(m=>m.garage_id===stored)||memberships[0]||null;
- if(membership&&membership.garage_id!==stored)storeGarageId(membership.garage_id);
+ let active='';
+ const rpc=await supabase.rpc('active_garage_id');
+ if(!rpc.error&&rpc.data)active=String(rpc.data);
+ if(!active)active=getStoredGarageId();
+ const membership=memberships.find(m=>m.garage_id===active)||memberships[0]||null;
+ if(membership)storeGarageId(membership.garage_id);
  return {garage:membership?oneGarage(membership.garages):null,membership,memberships,error:null};
+}
+
+export async function setActiveStaffGarage(supabase:SupabaseClient<any,any,any>,garageId:string){
+ const result=await supabase.rpc('set_active_garage',{target_garage:garageId});
+ if(result.error)return {ok:false,error:result.error};
+ storeGarageId(garageId);
+ return {ok:true,error:null};
 }
