@@ -948,7 +948,7 @@ begin
     execute 'alter table public.job_cost_items alter column garage_id set not null';
     execute 'drop policy if exists "staff manage job cost items" on public.job_cost_items';
     execute 'drop policy if exists "garage staff manage job cost items" on public.job_cost_items';
-    execute 'create policy "garage staff manage job cost items" on public.job_cost_items for all to authenticated using (private.is_garage_member(garage_id)) with check (private.is_garage_member(garage_id))';
+    execute 'create policy "garage staff manage job cost items" on public.job_cost_items for all to authenticated using (garage_id=private.active_garage_id() and (private.has_garage_permission(garage_id,''workshop'') or private.has_garage_permission(garage_id,''finance''))) with check (garage_id=private.active_garage_id() and (private.has_garage_permission(garage_id,''workshop'') or private.has_garage_permission(garage_id,''finance'')))';
   end if;
 
   if to_regclass('public.inventory_parts') is not null then
@@ -957,7 +957,7 @@ begin
     execute 'alter table public.inventory_parts alter column garage_id set not null';
     execute 'drop policy if exists "staff manage inventory parts" on public.inventory_parts';
     execute 'drop policy if exists "garage staff manage inventory parts" on public.inventory_parts';
-    execute 'create policy "garage staff manage inventory parts" on public.inventory_parts for all to authenticated using (private.is_garage_member(garage_id)) with check (private.is_garage_member(garage_id))';
+    execute 'create policy "garage staff manage inventory parts" on public.inventory_parts for all to authenticated using (garage_id=private.active_garage_id() and (private.has_garage_permission(garage_id,''parts'') or private.has_garage_permission(garage_id,''purchasing''))) with check (garage_id=private.active_garage_id() and (private.has_garage_permission(garage_id,''parts'') or private.has_garage_permission(garage_id,''purchasing'')))';
   end if;
 
   if to_regclass('public.inventory_movements') is not null then
@@ -966,7 +966,7 @@ begin
     execute 'alter table public.inventory_movements alter column garage_id set not null';
     execute 'drop policy if exists "staff manage inventory movements" on public.inventory_movements';
     execute 'drop policy if exists "garage staff manage inventory movements" on public.inventory_movements';
-    execute 'create policy "garage staff manage inventory movements" on public.inventory_movements for all to authenticated using (private.is_garage_member(garage_id)) with check (private.is_garage_member(garage_id))';
+    execute 'create policy "garage staff manage inventory movements" on public.inventory_movements for all to authenticated using (garage_id=private.active_garage_id() and (private.has_garage_permission(garage_id,''parts'') or private.has_garage_permission(garage_id,''purchasing''))) with check (garage_id=private.active_garage_id() and (private.has_garage_permission(garage_id,''parts'') or private.has_garage_permission(garage_id,''purchasing'')))';
   end if;
 end $$;
 
