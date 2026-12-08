@@ -273,7 +273,7 @@ language sql
 stable
 security definer
 set search_path=''
-as $$
+as $
   select case private.garage_role(target_garage)
     when 'owner' then true
     when 'manager' then true
@@ -281,17 +281,40 @@ as $$
     when 'technician' then permission_name = any(array['dashboard','workshop','customers','parts'])
     when 'sales' then permission_name = any(array['dashboard','customers','sales','stock','follow_up'])
     when 'staff' then permission_name = any(array['dashboard','workshop','customers','parts','follow_up'])
-    when 'viewer' then permission_name = any(array['dashboard','performance'])
+    when 'viewer' then permission_name = any(array['dashboard'])
     else false
   end;
-$$;
+$;
+
+create or replace function private.can_access_booking(target_garage uuid, booking_service text, booking_notes text)
+returns boolean
+language sql
+stable
+security definer
+set search_path=''
+as $
+  select
+    target_garage=private.active_garage_id()
+    and (
+      private.has_garage_permission(target_garage,'workshop')
+      or (
+        private.has_garage_permission(target_garage,'sales')
+        and (
+          booking_service in ('Vehicle Viewing','Vehicle Sourcing','Part Exchange Valuation')
+          or coalesce(booking_notes,'') ~* '(part exchange|part-exchange|px\y)'
+        )
+      )
+    );
+$;
 
 revoke all on function private.active_garage_id() from public;
 revoke all on function private.garage_role(uuid) from public;
 revoke all on function private.has_garage_permission(uuid,text) from public;
+revoke all on function private.can_access_booking(uuid,text,text) from public;
 grant execute on function private.active_garage_id() to authenticated;
 grant execute on function private.garage_role(uuid) to authenticated;
 grant execute on function private.has_garage_permission(uuid,text) to authenticated;
+grant execute on function private.can_access_booking(uuid,text,text) to authenticated;
 
 create or replace function public.active_garage_id()
 returns uuid
