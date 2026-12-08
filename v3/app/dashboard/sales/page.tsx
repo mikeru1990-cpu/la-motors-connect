@@ -20,7 +20,7 @@ function cleanPhone(v:string){return (v||'').replace(/[^0-9+]/g,'')}
 function whatsappPhone(v:string){const p=cleanPhone(v);return p.startsWith('0')?'44'+p.slice(1):p.replace(/^\+/,'')}
 function dateLabel(v:string){const d=new Date(v.slice(0,10)+'T12:00:00');return Number.isNaN(d.getTime())?v:d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}
 function isPartExchange(b:Booking){return /part exchange|part-exchange|px\b/i.test(b.notes||'')}
-function isSalesLead(b:Booking){return b.service==='Vehicle Viewing'||isPartExchange(b)}
+function isSalesLead(b:Booking){return b.service==='Vehicle Viewing'||b.service==='Vehicle Sourcing'||isPartExchange(b)}
 function vehicleName(b:Booking){return b.vehicle||b.registration||'Vehicle enquiry'}
 
 export default function SalesLeads(){
@@ -67,7 +67,7 @@ export default function SalesLeads(){
  if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff sign-in required</h1><p>Vehicle sales enquiries are private business information.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
 
  return <main className="salesPipeline">
-  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Vehicle Sales</span><h1>Sales Leads</h1><p>Track viewing requests and part-exchange enquiries from first contact through to sold.</p></div><div><Link href="/dashboard/stock">Stock</Link><Link href="/cars">Showroom</Link><button onClick={load}>↻ Refresh</button></div></header>
+  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Vehicle Sales</span><h1>Sales Leads</h1><p>Track viewing requests, part-exchange enquiries and vehicle-sourcing requests from first contact through to sold.</p></div><div><Link href="/dashboard/stock">Stock</Link><Link href="/cars">Showroom</Link><button onClick={load}>↻ Refresh</button></div></header>
   {message&&<div className="workshopNotice">{message}</div>}
   <section className="salesLeadStats"><article><small>OPEN LEADS</small><b>{open}</b><span>active enquiries</span></article><article><small>PART EXCHANGE</small><b>{px}</b><span>PX interest</span></article><article><small>RESERVED</small><b>{reserved}</b><span>being held</span></article><article><small>SOLD / CLOSED</small><b>{sold}</b><span>completed leads</span></article></section>
 
@@ -81,11 +81,11 @@ export default function SalesLeads(){
   </section>
 
   <section className="salesLeadList">
-   {shown.length===0?<div className="workshopEmpty">No sales leads in this view.</div>:shown.map(l=>{const tel=cleanPhone(l.phone),wp=whatsappPhone(l.phone),car=matchStock(l),partEx=isPartExchange(l),st=(l.status as Stage);const msg='Hi '+l.customer_name+", it's Liam from L.A Motors Stroud regarding the "+vehicleName(l)+'. '+(partEx?'Thanks for your part-exchange enquiry. ':'Thanks for your vehicle enquiry. ')+'Let me know if you would like to arrange a viewing or discuss the details. Thanks, Liam.';return <article className={'salesLeadCard lead-'+l.status} key={l.id}>
+   {shown.length===0?<div className="workshopEmpty">No sales leads in this view.</div>:shown.map(l=>{const tel=cleanPhone(l.phone),wp=whatsappPhone(l.phone),car=matchStock(l),partEx=isPartExchange(l),st=(l.status as Stage);const sourcing=l.service==='Vehicle Sourcing';const msg='Hi '+l.customer_name+", it's Liam from L.A Motors Stroud regarding "+vehicleName(l)+'. '+(sourcing?'Thanks for your vehicle sourcing request. I am reviewing what you are looking for. ':partEx?'Thanks for your part-exchange enquiry. ':'Thanks for your vehicle enquiry. ')+(sourcing?'I will be in touch if I can help with a suitable car.':'Let me know if you would like to arrange a viewing or discuss the details.')+' Thanks, Liam.';return <article className={'salesLeadCard lead-'+l.status} key={l.id}>
     <div className="salesLeadMain">
-     <div className="salesLeadVehicle"><span className="salesLeadType">{partEx?'PART EXCHANGE':'VIEWING'}</span><h2>{vehicleName(l)}</h2><p>{l.registration&&l.registration!=='STOCK ENQUIRY'?l.registration:'Stock enquiry'}{car?.price?' · £'+Number(car.price).toLocaleString():''}</p>{car&&<Link href={'/cars/'+car.slug}>View advert →</Link>}</div>
+     <div className="salesLeadVehicle"><span className="salesLeadType">{l.service==='Vehicle Sourcing'?'VEHICLE SOURCING':partEx?'PART EXCHANGE':'VIEWING'}</span><h2>{vehicleName(l)}</h2><p>{l.registration&&l.registration!=='STOCK ENQUIRY'?l.registration:'Stock enquiry'}{car?.price?' · £'+Number(car.price).toLocaleString():''}</p>{car&&<Link href={'/cars/'+car.slug}>View advert →</Link>}</div>
      <div className="salesLeadCustomer"><small>CUSTOMER</small><b>{l.customer_name}</b><span>{l.phone}</span><div>{tel&&<a href={'tel:'+tel}>Call</a>}{wp&&<a target="_blank" rel="noreferrer" href={'https://wa.me/'+wp+'?text='+encodeURIComponent(msg)}>WhatsApp</a>}{l.phone&&<a href={'sms:'+l.phone+'?body='+encodeURIComponent(msg)}>Text</a>}</div></div>
-     <div className="salesLeadDate"><small>PREFERRED VIEWING</small><b>{dateLabel(l.preferred_date)}</b><span>Enquiry received {dateLabel(l.created_at)}</span></div>
+     <div className="salesLeadDate"><small>{l.service==='Vehicle Sourcing'?'ENQUIRY RECEIVED':'PREFERRED VIEWING'}</small><b>{l.service==='Vehicle Sourcing'?dateLabel(l.created_at):dateLabel(l.preferred_date)}</b><span>{l.service==='Vehicle Sourcing'?'Car search request':'Enquiry received '+dateLabel(l.created_at)}</span></div>
      <div className="salesLeadStage"><small>PIPELINE</small><b>{stageInfo[st]?.label||l.status}</b><span>{stageInfo[st]?.hint||''}</span></div>
     </div>
     {l.notes&&<div className="salesLeadNotes"><small>CUSTOMER NOTE</small><p>{l.notes}</p></div>}
