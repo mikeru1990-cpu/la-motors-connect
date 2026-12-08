@@ -159,37 +159,6 @@ create table if not exists public.garage_user_preferences (
 
 alter table public.garage_user_preferences enable row level security;
 
-drop policy if exists "users read own garage preference" on public.garage_user_preferences;
-create policy "users read own garage preference"
-on public.garage_user_preferences for select
-to authenticated
-using (user_id=(select auth.uid()));
-
-drop policy if exists "users insert own garage preference" on public.garage_user_preferences;
-create policy "users insert own garage preference"
-on public.garage_user_preferences for insert
-to authenticated
-with check (
-  user_id=(select auth.uid())
-  and (
-    active_garage_id is null
-    or private.is_garage_member(active_garage_id)
-  )
-);
-
-drop policy if exists "users update own garage preference" on public.garage_user_preferences;
-create policy "users update own garage preference"
-on public.garage_user_preferences for update
-to authenticated
-using (user_id=(select auth.uid()))
-with check (
-  user_id=(select auth.uid())
-  and (
-    active_garage_id is null
-    or private.is_garage_member(active_garage_id)
-  )
-);
-
 alter table public.garages add column if not exists created_by uuid references auth.users(id) on delete set null;
 alter table public.garage_memberships add column if not exists email text;
 alter table public.garage_memberships add column if not exists display_name text;
@@ -319,7 +288,7 @@ language sql
 stable
 security definer
 set search_path=''
-as $
+as $$
   select case private.garage_role(target_garage)
     when 'owner' then true
     when 'manager' then true
@@ -330,7 +299,7 @@ as $
     when 'viewer' then permission_name = any(array['dashboard'])
     else false
   end;
-$;
+$$;
 
 create or replace function private.can_access_booking(target_garage uuid, booking_service text, booking_notes text)
 returns boolean
@@ -338,7 +307,7 @@ language sql
 stable
 security definer
 set search_path=''
-as $
+as $$
   select
     target_garage=private.active_garage_id()
     and (
@@ -351,7 +320,7 @@ as $
         )
       )
     );
-$;
+$$;
 
 revoke all on function private.active_garage_id() from public;
 revoke all on function private.garage_role(uuid) from public;
@@ -361,6 +330,37 @@ grant execute on function private.active_garage_id() to authenticated;
 grant execute on function private.garage_role(uuid) to authenticated;
 grant execute on function private.has_garage_permission(uuid,text) to authenticated;
 grant execute on function private.can_access_booking(uuid,text,text) to authenticated;
+
+drop policy if exists "users read own garage preference" on public.garage_user_preferences;
+create policy "users read own garage preference"
+on public.garage_user_preferences for select
+to authenticated
+using (user_id=(select auth.uid()));
+
+drop policy if exists "users insert own garage preference" on public.garage_user_preferences;
+create policy "users insert own garage preference"
+on public.garage_user_preferences for insert
+to authenticated
+with check (
+  user_id=(select auth.uid())
+  and (
+    active_garage_id is null
+    or private.is_garage_member(active_garage_id)
+  )
+);
+
+drop policy if exists "users update own garage preference" on public.garage_user_preferences;
+create policy "users update own garage preference"
+on public.garage_user_preferences for update
+to authenticated
+using (user_id=(select auth.uid()))
+with check (
+  user_id=(select auth.uid())
+  and (
+    active_garage_id is null
+    or private.is_garage_member(active_garage_id)
+  )
+);
 
 drop policy if exists "garage managers read all services" on public.garage_services;
 create policy "garage managers read all services"
