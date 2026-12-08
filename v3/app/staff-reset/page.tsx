@@ -1,7 +1,7 @@
 'use client';
 import {FormEvent,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
-import {getBrowserSupabase} from '../lib/supabase-browser';
+import {getBrowserSupabase} from '../../lib/supabase-browser';
 
 export default function StaffReset(){
  const supabase=useMemo(()=>getBrowserSupabase(),[]);
