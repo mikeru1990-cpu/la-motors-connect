@@ -8,7 +8,7 @@ function text(value:unknown,max:number){return String(value??'').trim().slice(0,
 export async function POST(request:Request){
   try{
     const body=await request.json();
-    const service=text(body.service,80),registration=text(body.registration,24).toUpperCase(),preferredDate=text(body.preferred_date,10),customerName=text(body.customer_name,120),phone=text(body.phone,40),vehicle=text(body.vehicle,160),notes=text(body.notes,2000);
+    const service=text(body.service,80),registration=text(body.registration,24).toUpperCase(),preferredDate=text(body.preferred_date,10),customerName=text(body.customer_name,120),phone=text(body.phone,40),vehicle=text(body.vehicle,160),notes=text(body.notes,2000),garageSlug=text(body.garage_slug,64);
     if(!service||!registration||!preferredDate||!customerName||!phone)return NextResponse.json({ok:false,error:'Please complete all required booking details.'},{status:400});
     if(!allowedServices.has(service))return NextResponse.json({ok:false,error:'Please choose a valid L.A Motors service.'},{status:400});
     if(!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate))return NextResponse.json({ok:false,error:'Please choose a valid preferred date.'},{status:400});
@@ -22,8 +22,16 @@ export async function POST(request:Request){
     const anon=getSupabase();
     if(!anon)return NextResponse.json({ok:false,error:'Booking service is temporarily unavailable. Please call Liam on 07484 770941.'},{status:503});
 
-    const garageLookup=await anon.from('garages').select('id').eq('slug','la-motors-stroud').in('status',['trial','active']).maybeSingle();
-    const garageId=!garageLookup.error&&garageLookup.data?.id?garageLookup.data.id:null;
+    const targetGarage=garageSlug||'la-motors-stroud';
+    const garageLookup=await anon.from('garages').select('id,name,phone,public_booking,public_showroom,vehicle_sourcing,part_exchange,status').eq('slug',targetGarage).eq('status','active').maybeSingle();
+    if(garageSlug&&garageLookup.error)return NextResponse.json({ok:false,error:'This garage workspace is not available yet.'},{status:503});
+    if(garageSlug&&!garageLookup.data)return NextResponse.json({ok:false,error:'This garage could not be found.'},{status:404});
+    const garage=garageLookup.data as any;
+    if(garage){
+      const enabled=(['Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest'].includes(service)&&garage.public_booking)||(service==='Vehicle Viewing'&&garage.public_showroom)||(service==='Vehicle Sourcing'&&garage.vehicle_sourcing)||(service==='Part Exchange Valuation'&&garage.part_exchange);
+      if(!enabled)return NextResponse.json({ok:false,error:'This enquiry type is not currently enabled by '+garage.name+'.'},{status:400});
+    }
+    const garageId=garage?.id||null;
 
     const authHeader=request.headers.get('authorization')||'';
     const token=authHeader.startsWith('Bearer ')?authHeader.slice(7).trim():'';
@@ -47,9 +55,10 @@ export async function POST(request:Request){
     if(result.error){
       console.error('Booking insert failed',{code:result.error.code,message:result.error.message,details:result.error.details,hint:result.error.hint});
       const policy=result.error.code==='42501';
-      return NextResponse.json({ok:false,error:policy?'Online booking permission needs refreshing. Please call Liam on 07484 770941.':'We could not save the booking just now. Please try again or call Liam on 07484 770941.',code:result.error.code},{status:500});
+      const contact=garage?.phone?' Please call '+garage.phone+'.':' Please contact the garage directly.';
+      return NextResponse.json({ok:false,error:policy?'Online booking permission needs refreshing.'+contact:'We could not save the request just now. Please try again.'+contact,code:result.error.code},{status:500});
     }
-    return NextResponse.json({ok:true,message:'Booking request received.',linkedToGarage:!!userId});
+    return NextResponse.json({ok:true,message:'Booking request received.',linkedToGarage:!!userId,garageName:garage?.name||'L.A Motors'});
   }catch(error){
     console.error('Booking request failed',error);
     return NextResponse.json({ok:false,error:'We could not send that request. Please try again or call Liam on 07484 770941.'},{status:400});
