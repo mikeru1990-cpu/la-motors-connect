@@ -534,6 +534,78 @@ create index if not exists stock_vehicles_garage_id_idx on public.stock_vehicles
 create index if not exists job_cards_garage_id_idx on public.job_cards(garage_id);
 create index if not exists quotes_garage_id_idx on public.quotes(garage_id);
 create index if not exists invoices_garage_id_idx on public.invoices(garage_id);
+create unique index if not exists job_cards_id_garage_uidx on public.job_cards(id,garage_id);
+
+create table if not exists public.job_checkins (
+  id uuid primary key default gen_random_uuid(),
+  garage_id uuid not null default public.default_garage_id() references public.garages(id) on delete cascade,
+  job_id uuid not null,
+  mileage integer check (mileage is null or mileage >= 0),
+  fuel_level smallint check (fuel_level is null or (fuel_level between 0 and 100)),
+  keys_count smallint not null default 1 check (keys_count between 0 and 20),
+  customer_concerns text not null default '',
+  damage_notes text not null default '',
+  interior_notes text not null default '',
+  warning_lights text not null default '',
+  checkin_notes text not null default '',
+  condition_checklist jsonb not null default '{}'::jsonb,
+  photo_paths text[] not null default '{}'::text[],
+  status text not null default 'draft' check (status in ('draft','completed')),
+  checked_in_by uuid references auth.users(id) on delete set null,
+  checked_in_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(job_id),
+  constraint job_checkins_job_garage_fk
+    foreign key(job_id,garage_id)
+    references public.job_cards(id,garage_id)
+    on delete cascade
+);
+
+create index if not exists job_checkins_garage_id_idx on public.job_checkins(garage_id);
+create index if not exists job_checkins_job_id_idx on public.job_checkins(job_id);
+
+alter table public.job_checkins enable row level security;
+
+drop policy if exists "garage workshop read checkins" on public.job_checkins;
+create policy "garage workshop read checkins"
+on public.job_checkins for select
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.has_garage_permission(garage_id,'workshop')
+);
+
+drop policy if exists "garage workshop insert checkins" on public.job_checkins;
+create policy "garage workshop insert checkins"
+on public.job_checkins for insert
+to authenticated
+with check (
+  garage_id=private.active_garage_id()
+  and private.has_garage_permission(garage_id,'workshop')
+);
+
+drop policy if exists "garage workshop update checkins" on public.job_checkins;
+create policy "garage workshop update checkins"
+on public.job_checkins for update
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.has_garage_permission(garage_id,'workshop')
+)
+with check (
+  garage_id=private.active_garage_id()
+  and private.has_garage_permission(garage_id,'workshop')
+);
+
+drop policy if exists "garage managers delete checkins" on public.job_checkins;
+create policy "garage managers delete checkins"
+on public.job_checkins for delete
+to authenticated
+using (
+  garage_id=private.active_garage_id()
+  and private.is_garage_manager(garage_id)
+);
 
 -- Carry customer identity from booking -> job -> quote/invoice.
 create or replace function public.sync_job_tenant_identity()
@@ -1101,8 +1173,14 @@ grant insert,update on public.garages to authenticated;
 grant select,insert,update,delete on public.garage_memberships to authenticated;
 grant select,insert,update,delete on public.garage_invites to authenticated;
 grant select,insert,update on public.garage_user_preferences to authenticated;
+grant select,insert,update,delete on public.job_checkins to authenticated;
 
 -- Timestamps.
+drop trigger if exists job_checkins_updated_at on public.job_checkins;
+create trigger job_checkins_updated_at
+before update on public.job_checkins
+for each row execute function public.set_updated_at();
+
 drop trigger if exists garage_services_updated_at on public.garage_services;
 create trigger garage_services_updated_at
 before update on public.garage_services
