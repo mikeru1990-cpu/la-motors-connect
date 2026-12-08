@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {getSupabase} from '../../../lib/supabase';
 
-const allowedServices=new Set(['Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest','Vehicle Viewing','Vehicle Sourcing']);
+const allowedServices=new Set(['Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest','Vehicle Viewing','Vehicle Sourcing','Part Exchange Valuation']);
 function londonToday(){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=(type:string)=>parts.find(p=>p.type===type)?.value||'';return `${get('year')}-${get('month')}-${get('day')}`}
 function text(value:unknown,max:number){return String(value??'').trim().slice(0,max)}
 
