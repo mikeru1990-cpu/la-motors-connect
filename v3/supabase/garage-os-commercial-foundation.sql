@@ -649,7 +649,7 @@ begin
     from public.job_cards
     where id=new.job_id;
     if found then
-      new.garage_id=coalesce(new.garage_id,source_job.garage_id);
+      new.garage_id=source_job.garage_id;
       new.user_id=coalesce(new.user_id,source_job.user_id);
     end if;
   end if;
@@ -1037,7 +1037,10 @@ drop policy if exists "customer read own job cards" on public.job_cards;
 create policy "customer read own job cards"
 on public.job_cards for select
 to authenticated
-using (user_id=(select auth.uid()));
+using (
+  user_id=(select auth.uid())
+  and status='completed'
+);
 
 drop policy if exists "garage staff manage quotes" on public.quotes;
 drop policy if exists "garage staff read quotes" on public.quotes;
@@ -1066,7 +1069,10 @@ drop policy if exists "customer read own quotes" on public.quotes;
 create policy "customer read own quotes"
 on public.quotes for select
 to authenticated
-using (user_id=(select auth.uid()));
+using (
+  user_id=(select auth.uid())
+  and status in ('sent','accepted','declined','expired')
+);
 
 drop policy if exists "garage staff manage invoices" on public.invoices;
 drop policy if exists "garage staff read invoices" on public.invoices;
@@ -1095,7 +1101,10 @@ drop policy if exists "customer read own invoices" on public.invoices;
 create policy "customer read own invoices"
 on public.invoices for select
 to authenticated
-using (user_id=(select auth.uid()));
+using (
+  user_id=(select auth.uid())
+  and status in ('unpaid','paid')
+);
 
 -- Optional workshop-operation tables created in later phases.
 do $$
