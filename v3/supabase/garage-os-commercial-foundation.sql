@@ -853,52 +853,91 @@ to authenticated
 using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
 
 drop policy if exists "garage staff manage job cards" on public.job_cards;
-create policy "garage staff manage job cards"
-on public.job_cards for all
+drop policy if exists "garage staff read job cards" on public.job_cards;
+create policy "garage staff read job cards"
+on public.job_cards for select
 to authenticated
-using (private.is_garage_member(garage_id))
-with check (private.is_garage_member(garage_id));
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'workshop'));
+drop policy if exists "garage staff insert job cards" on public.job_cards;
+create policy "garage staff insert job cards"
+on public.job_cards for insert
+to authenticated
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'workshop'));
+drop policy if exists "garage staff update job cards" on public.job_cards;
+create policy "garage staff update job cards"
+on public.job_cards for update
+to authenticated
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'workshop'))
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'workshop'));
+drop policy if exists "garage managers delete job cards" on public.job_cards;
+create policy "garage managers delete job cards"
+on public.job_cards for delete
+to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
 
 drop policy if exists "customer read own job cards" on public.job_cards;
 create policy "customer read own job cards"
 on public.job_cards for select
 to authenticated
-using (
-  private.is_garage_member(garage_id)
-  or user_id=(select auth.uid())
-);
+using (user_id=(select auth.uid()));
 
 drop policy if exists "garage staff manage quotes" on public.quotes;
-create policy "garage staff manage quotes"
-on public.quotes for all
+drop policy if exists "garage staff read quotes" on public.quotes;
+create policy "garage staff read quotes"
+on public.quotes for select
 to authenticated
-using (private.is_garage_member(garage_id))
-with check (private.is_garage_member(garage_id));
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'finance'));
+drop policy if exists "garage staff insert quotes" on public.quotes;
+create policy "garage staff insert quotes"
+on public.quotes for insert
+to authenticated
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'finance'));
+drop policy if exists "garage staff update quotes" on public.quotes;
+create policy "garage staff update quotes"
+on public.quotes for update
+to authenticated
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'finance'))
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'finance'));
+drop policy if exists "garage managers delete quotes" on public.quotes;
+create policy "garage managers delete quotes"
+on public.quotes for delete
+to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
 
 drop policy if exists "customer read own quotes" on public.quotes;
 create policy "customer read own quotes"
 on public.quotes for select
 to authenticated
-using (
-  private.is_garage_member(garage_id)
-  or user_id=(select auth.uid())
-);
+using (user_id=(select auth.uid()));
 
 drop policy if exists "garage staff manage invoices" on public.invoices;
-create policy "garage staff manage invoices"
-on public.invoices for all
+drop policy if exists "garage staff read invoices" on public.invoices;
+create policy "garage staff read invoices"
+on public.invoices for select
 to authenticated
-using (private.is_garage_member(garage_id))
-with check (private.is_garage_member(garage_id));
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'finance'));
+drop policy if exists "garage staff insert invoices" on public.invoices;
+create policy "garage staff insert invoices"
+on public.invoices for insert
+to authenticated
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'finance'));
+drop policy if exists "garage staff update invoices" on public.invoices;
+create policy "garage staff update invoices"
+on public.invoices for update
+to authenticated
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'finance'))
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'finance'));
+drop policy if exists "garage managers delete invoices" on public.invoices;
+create policy "garage managers delete invoices"
+on public.invoices for delete
+to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
 
 drop policy if exists "customer read own invoices" on public.invoices;
 create policy "customer read own invoices"
 on public.invoices for select
 to authenticated
-using (
-  private.is_garage_member(garage_id)
-  or user_id=(select auth.uid())
-);
+using (user_id=(select auth.uid()));
 
 -- Optional workshop-operation tables created in later phases.
 do $$
