@@ -2,6 +2,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {getBrowserSupabase} from '../../../lib/supabase-browser';
+import {getActiveStaffGarage,roleCan,type GarageProfile,type GarageMembership} from '../../../lib/garage-os';
 
 type Booking={id:string;service:string;registration:string;vehicle:string;preferred_date:string;customer_name:string;phone:string;notes:string;status:string;created_at:string};
 type Stock={id:string;slug:string;make:string;model:string;derivative:string|null;registration?:string|null;price:number|null;status:string};
@@ -25,9 +26,9 @@ function vehicleName(b:Booking){return b.vehicle||b.registration||'Vehicle enqui
 
 export default function SalesLeads(){
  const supabase=useMemo(()=>getBrowserSupabase(),[]);
- const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[leads,setLeads]=useState<Booking[]>([]),[stock,setStock]=useState<Stock[]>([]),[filter,setFilter]=useState<'open'|Stage|'all'>('open'),[message,setMessage]=useState(''),[working,setWorking]=useState('');
+ const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[garage,setGarage]=useState<GarageProfile|null>(null),[membership,setMembership]=useState<GarageMembership|null>(null),[leads,setLeads]=useState<Booking[]>([]),[stock,setStock]=useState<Stock[]>([]),[filter,setFilter]=useState<'open'|Stage|'all'>('open'),[message,setMessage]=useState(''),[working,setWorking]=useState('');
 
- useEffect(()=>{(async()=>{if(!supabase){setReady(true);return}const{data:{session}}=await supabase.auth.getSession();if(!session){setReady(true);return}const{data:isStaff}=await supabase.rpc('is_staff');setStaff(!!isStaff);if(isStaff)await load();setReady(true)})()},[supabase]);
+ useEffect(()=>{(async()=>{if(!supabase){setReady(true);return}const{data:{session}}=await supabase.auth.getSession();if(!session){setReady(true);return}const base=await getActiveStaffGarage(supabase);setGarage(base.garage);setMembership(base.membership);const allowed=!!base.membership&&roleCan(base.membership.role,'sales');setStaff(allowed);if(allowed)await load();setReady(true)})()},[supabase]);
 
  async function load(){
   if(!supabase)return;setMessage('');
@@ -68,10 +69,10 @@ export default function SalesLeads(){
  const sold=counts.completed||0;
 
  if(!ready)return <main className="dashLoading">Loading vehicle sales…</main>;
- if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff sign-in required</h1><p>Vehicle sales enquiries are private business information.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
+ if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Sales access required</h1><p>Your Garage OS role does not include vehicle sales.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
 
  return <main className="salesPipeline">
-  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Vehicle Sales</span><h1>Sales Leads</h1><p>Track viewing requests, part-exchange enquiries and vehicle-sourcing requests from first contact through to sold.</p></div><div><Link href="/dashboard/stock">Stock</Link><Link href="/cars">Showroom</Link><button onClick={load}>↻ Refresh</button></div></header>
+  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Vehicle Sales</span><h1>Sales Leads</h1><p>Track viewing requests, part-exchange enquiries and vehicle-sourcing requests from first contact through to sold.</p></div><div><Link href="/dashboard/stock">Stock</Link><Link href={garage?`/g/${garage.slug}/cars`:"/cars"}>Showroom</Link><button onClick={load}>↻ Refresh</button></div></header>
   {message&&<div className="workshopNotice">{message}</div>}
   <section className="salesLeadStats"><article><small>OPEN LEADS</small><b>{open}</b><span>active enquiries</span></article><article><small>PART EXCHANGE</small><b>{px}</b><span>PX interest</span></article><article><small>RESERVED</small><b>{reserved}</b><span>being held</span></article><article><small>SOLD / CLOSED</small><b>{sold}</b><span>completed leads</span></article></section>
 
@@ -85,9 +86,9 @@ export default function SalesLeads(){
   </section>
 
   <section className="salesLeadList">
-   {shown.length===0?<div className="workshopEmpty">No sales leads in this view.</div>:shown.map(l=>{const tel=cleanPhone(l.phone),wp=whatsappPhone(l.phone),car=matchStock(l),partEx=isPartExchange(l),st=(l.status as Stage);const sourcing=l.service==='Vehicle Sourcing';const valuation=l.service==='Part Exchange Valuation';const msg='Hi '+l.customer_name+", it's Liam from L.A Motors Stroud regarding "+vehicleName(l)+'. '+(sourcing?'Thanks for your vehicle sourcing request. I am reviewing what you are looking for. ':valuation?'Thanks for your part-exchange valuation request. I am reviewing the details of your current car. ':partEx?'Thanks for your part-exchange enquiry. ':'Thanks for your vehicle enquiry. ')+(sourcing?'I will be in touch if I can help with a suitable car.':valuation?'I will be in touch to discuss the valuation and next steps.':'Let me know if you would like to arrange a viewing or discuss the details.')+' Thanks, Liam.';return <article className={'salesLeadCard lead-'+l.status} key={l.id}>
+   {shown.length===0?<div className="workshopEmpty">No sales leads in this view.</div>:shown.map(l=>{const tel=cleanPhone(l.phone),wp=whatsappPhone(l.phone),car=matchStock(l),partEx=isPartExchange(l),st=(l.status as Stage);const sourcing=l.service==='Vehicle Sourcing';const valuation=l.service==='Part Exchange Valuation';const garageName=garage?.name||'the garage';const msg='Hi '+l.customer_name+", it's "+garageName+' regarding '+vehicleName(l)+'. '+(sourcing?'Thanks for your vehicle sourcing request. I am reviewing what you are looking for. ':valuation?'Thanks for your part-exchange valuation request. I am reviewing the details of your current car. ':partEx?'Thanks for your part-exchange enquiry. ':'Thanks for your vehicle enquiry. ')+(sourcing?'I will be in touch if I can help with a suitable car.':valuation?'I will be in touch to discuss the valuation and next steps.':'Let me know if you would like to arrange a viewing or discuss the details.')+' Thanks, '+garageName+'.';return <article className={'salesLeadCard lead-'+l.status} key={l.id}>
     <div className="salesLeadMain">
-     <div className="salesLeadVehicle"><span className="salesLeadType">{l.service==='Vehicle Sourcing'?'VEHICLE SOURCING':partEx?'PART EXCHANGE':'VIEWING'}</span><h2>{vehicleName(l)}</h2><p>{l.registration&&l.registration!=='STOCK ENQUIRY'?l.registration:'Stock enquiry'}{car?.price?' · £'+Number(car.price).toLocaleString():''}</p>{car&&<Link href={'/cars/'+car.slug}>View advert →</Link>}</div>
+     <div className="salesLeadVehicle"><span className="salesLeadType">{l.service==='Vehicle Sourcing'?'VEHICLE SOURCING':partEx?'PART EXCHANGE':'VIEWING'}</span><h2>{vehicleName(l)}</h2><p>{l.registration&&l.registration!=='STOCK ENQUIRY'?l.registration:'Stock enquiry'}{car?.price?' · £'+Number(car.price).toLocaleString():''}</p>{car&&<Link href={garage?'/g/'+garage.slug+'/cars/'+car.slug:'/cars/'+car.slug}>View advert →</Link>}</div>
      <div className="salesLeadCustomer"><small>CUSTOMER</small><b>{l.customer_name}</b><span>{l.phone}</span><div>{tel&&<a href={'tel:'+tel}>Call</a>}{wp&&<a target="_blank" rel="noreferrer" href={'https://wa.me/'+wp+'?text='+encodeURIComponent(msg)}>WhatsApp</a>}{l.phone&&<a href={'sms:'+l.phone+'?body='+encodeURIComponent(msg)}>Text</a>}</div></div>
      <div className="salesLeadDate"><small>{l.service==='Vehicle Sourcing'?'ENQUIRY RECEIVED':'PREFERRED VIEWING'}</small><b>{l.service==='Vehicle Sourcing'?dateLabel(l.created_at):dateLabel(l.preferred_date)}</b><span>{l.service==='Vehicle Sourcing'?'Car search request':'Enquiry received '+dateLabel(l.created_at)}</span></div>
      <div className="salesLeadStage"><small>PIPELINE</small><b>{stageInfo[st]?.label||l.status}</b><span>{stageInfo[st]?.hint||''}</span></div>
