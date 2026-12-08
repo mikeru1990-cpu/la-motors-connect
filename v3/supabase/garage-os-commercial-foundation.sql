@@ -160,12 +160,24 @@ language sql
 stable
 security invoker
 set search_path=public
-as $$
-  select id
-  from public.garages
-  where slug='la-motors-stroud'
-  limit 1;
-$$;
+as $
+  select coalesce(
+    (
+      select gm.garage_id
+      from public.garage_memberships gm
+      where gm.user_id=(select auth.uid())
+        and gm.active=true
+      order by gm.created_at
+      limit 1
+    ),
+    (
+      select g.id
+      from public.garages g
+      where g.slug='la-motors-stroud'
+      limit 1
+    )
+  );
+$;
 
 grant execute on function public.default_garage_id() to anon,authenticated;
 
