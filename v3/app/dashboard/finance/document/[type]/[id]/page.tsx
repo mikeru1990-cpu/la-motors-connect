@@ -3,6 +3,7 @@ import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {useParams} from 'next/navigation';
 import {getBrowserSupabase} from '../../../../../../lib/supabase-browser';
+import {garageAddress,getActiveStaffGarage,roleCan,type GarageProfile,type GarageMembership} from '../../../../../../lib/garage-os';
 
 type Doc={id:string;job_id:string|null;customer_name:string;phone:string|null;registration:string;vehicle:string;description:string;amount:number;status:string;created_at:string;valid_until?:string|null;due_date?:string|null;invoice_number?:number};
 
@@ -14,7 +15,7 @@ function whatsappPhone(v:string|null){const p=cleanPhone(v);return p.startsWith(
 export default function FinanceDocument(){
  const params=useParams<{type:string;id:string}>();
  const supabase=useMemo(()=>getBrowserSupabase(),[]);
- const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[doc,setDoc]=useState<Doc|null>(null),[error,setError]=useState('');
+ const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[garage,setGarage]=useState<GarageProfile|null>(null),[membership,setMembership]=useState<GarageMembership|null>(null),[doc,setDoc]=useState<Doc|null>(null),[error,setError]=useState('');
  const type=params?.type==='invoice'?'invoice':'quote';
  const id=params?.id||'';
 
@@ -22,8 +23,8 @@ export default function FinanceDocument(){
   if(!supabase){setReady(true);return}
   const{data:{session}}=await supabase.auth.getSession();
   if(!session){setReady(true);return}
-  const{data:isStaff}=await supabase.rpc('is_staff');
-  if(!isStaff){setReady(true);return}
+  const base=await getActiveStaffGarage(supabase);setGarage(base.garage);setMembership(base.membership);
+  if(!base.membership||!roleCan(base.membership.role,'finance')){setReady(true);return}
   setStaff(true);
   const table=type==='invoice'?'invoices':'quotes';
   const{data,error}=await supabase.from(table).select('*').eq('id',id).single();
@@ -32,15 +33,15 @@ export default function FinanceDocument(){
  })()},[supabase,type,id]);
 
  if(!ready)return <main className="documentLoading">Loading document…</main>;
- if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff access required</h1><p>Quotes and invoices are private business documents.</p><Link className="customerPrimary" href="/dashboard">Staff Dashboard</Link></div></main>;
+ if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Finance access required</h1><p>Your Garage OS role does not include quotes and invoices.</p><Link className="customerPrimary" href="/dashboard">Staff Dashboard</Link></div></main>;
  if(error||!doc)return <main className="documentLoading"><div><h1>Document not found</h1><p>{error||'This record could not be loaded.'}</p><Link href="/dashboard/finance">Back to Finance</Link></div></main>;
 
  const label=type==='invoice'?'INVOICE':'QUOTE';
  const number=type==='invoice'&&doc.invoice_number?'INV-'+String(doc.invoice_number).padStart(5,'0'):'QUOTE-'+doc.id.slice(0,8).toUpperCase();
- const tel=cleanPhone(doc.phone),wp=whatsappPhone(doc.phone);
+ const tel=cleanPhone(doc.phone),wp=whatsappPhone(doc.phone),garageName=garage?.name||'the garage',address=garageAddress(garage);
  const message=type==='invoice'
-  ? 'Hi '+doc.customer_name+', it\'s Liam from L.A Motors Stroud. Your invoice '+number+' for '+doc.registration+' is '+money(doc.amount)+(doc.due_date?' and is due '+niceDate(doc.due_date):'')+'. You can also see the invoice in My Garage on the L.A Motors website. Thanks, Liam.'
-  : 'Hi '+doc.customer_name+', it\'s Liam from L.A Motors Stroud. Your quote '+number+' for '+doc.registration+' is '+money(doc.amount)+(doc.valid_until?' and is valid until '+niceDate(doc.valid_until):'')+'. You can review it in My Garage on the L.A Motors website. Thanks, Liam.';
+  ? 'Hi '+doc.customer_name+', it\'s '+garageName+'. Your invoice '+number+' for '+doc.registration+' is '+money(doc.amount)+(doc.due_date?' and is due '+niceDate(doc.due_date):'')+'. Please get in touch if you need anything. Thanks, '+garageName+'.'
+  : 'Hi '+doc.customer_name+', it\'s '+garageName+'. Your quote '+number+' for '+doc.registration+' is '+money(doc.amount)+(doc.valid_until?' and is valid until '+niceDate(doc.valid_until):'')+'. Please get in touch if you would like to discuss it. Thanks, '+garageName+'.';
 
  return <main className="financeDocumentPage">
   <div className="financeDocumentToolbar">
@@ -50,12 +51,12 @@ export default function FinanceDocument(){
 
   <article className="financeDocument">
    <header className="financeDocumentHeader">
-    <div className="financeDocumentBrand"><div className="financeDocumentLogo">L.A</div><div><strong>L.A MOTORS</strong><span>STROUD LTD</span><small>AUTOMOTIVE SPECIALISTS</small></div></div>
+    <div className="financeDocumentBrand">{garage?.logo_url?<img className="financeTenantLogo" src={garage.logo_url} alt={garage.name}/>:<><div className="financeDocumentLogo">{garage?.slug==='la-motors-stroud'?'L.A':'GOS'}</div><div><strong>{garage?.name||'GARAGE OS'}</strong><span>{garage?.legal_name||''}</span><small>{garage?.tagline||'AUTOMOTIVE SPECIALISTS'}</small></div></>}</div>
     <div className="financeDocumentTitle"><span>{label}</span><h1>{number}</h1><em className={'documentStatus status-'+doc.status}>{doc.status.replaceAll('_',' ')}</em></div>
    </header>
 
    <section className="financeDocumentMeta">
-    <div><small>FROM</small><b>L.A Motors Stroud Ltd</b><span>Unit 2 Butterrow Hill<br/>Bowbridge, Stroud<br/>GL5 2EE</span><span>07484 770941</span></div>
+    <div><small>FROM</small><b>{garage?.legal_name||garageName}</b>{address&&<span>{address}</span>}{garage?.phone&&<span>{garage.phone}</span>}{garage?.email&&<span>{garage.email}</span>}</div>
     <div><small>CUSTOMER</small><b>{doc.customer_name}</b>{doc.phone&&<span>{doc.phone}</span>}<span>{doc.registration}</span><span>{doc.vehicle||'Vehicle details not supplied'}</span></div>
     <div><small>{type==='invoice'?'INVOICE DATE':'QUOTE DATE'}</small><b>{niceDate(doc.created_at)}</b><small>{type==='invoice'?'DUE DATE':'VALID UNTIL'}</small><b>{niceDate(type==='invoice'?doc.due_date:doc.valid_until)}</b></div>
    </section>
@@ -68,8 +69,8 @@ export default function FinanceDocument(){
    <section className="financeDocumentTotal"><div><small>{type==='invoice'?'AMOUNT DUE':'QUOTED TOTAL'}</small><strong>{money(doc.amount)}</strong></div></section>
 
    <footer className="financeDocumentFooter">
-    <div><b>L.A Motors Stroud Ltd</b><span>Car Keys · Air-Con Re-Gas · Diagnostics · Repairs · Servicing</span></div>
-    <div><span>07484 770941</span><span>Unit 2 Butterrow Hill, Bowbridge, Stroud GL5 2EE</span></div>
+    <div><b>{garage?.legal_name||garageName}</b><span>{garage?.tagline||'Automotive Specialists'}</span></div>
+    <div>{garage?.phone&&<span>{garage.phone}</span>}{address&&<span>{address}</span>}</div>
    </footer>
   </article>
  </main>
