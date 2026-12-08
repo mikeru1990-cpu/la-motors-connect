@@ -229,7 +229,7 @@ language sql
 stable
 security definer
 set search_path=''
-as $
+as $$
   select coalesce(
     (
       select p.active_garage_id
@@ -250,7 +250,7 @@ as $
       limit 1
     )
   );
-$;
+$$;
 
 create or replace function private.garage_role(target_garage uuid)
 returns text
@@ -258,14 +258,14 @@ language sql
 stable
 security definer
 set search_path=''
-as $
+as $$
   select gm.role
   from public.garage_memberships gm
   where gm.garage_id=target_garage
     and gm.user_id=(select auth.uid())
     and gm.active=true
   limit 1;
-$;
+$$;
 
 create or replace function private.has_garage_permission(target_garage uuid, permission_name text)
 returns boolean
@@ -273,7 +273,7 @@ language sql
 stable
 security definer
 set search_path=''
-as $
+as $$
   select case private.garage_role(target_garage)
     when 'owner' then true
     when 'manager' then true
@@ -284,7 +284,7 @@ as $
     when 'viewer' then permission_name = any(array['dashboard','performance'])
     else false
   end;
-$;
+$$;
 
 revoke all on function private.active_garage_id() from public;
 revoke all on function private.garage_role(uuid) from public;
@@ -299,9 +299,9 @@ language sql
 stable
 security invoker
 set search_path=public
-as $
+as $$
   select private.active_garage_id();
-$;
+$$;
 
 grant execute on function public.active_garage_id() to authenticated;
 
@@ -310,7 +310,7 @@ returns uuid
 language plpgsql
 security invoker
 set search_path=public
-as $
+as $$
 begin
   if not private.is_garage_member(target_garage) then
     raise exception 'You do not belong to this garage';
@@ -323,7 +323,7 @@ begin
 
   return target_garage;
 end;
-$;
+$$;
 
 grant execute on function public.set_active_garage(uuid) to authenticated;
 
@@ -333,7 +333,7 @@ language sql
 stable
 security invoker
 set search_path=public
-as $
+as $$
   select coalesce(
     private.active_garage_id(),
     (
@@ -343,7 +343,7 @@ as $
       limit 1
     )
   );
-$;
+$$;
 
 grant execute on function public.default_garage_id() to anon,authenticated;
 
@@ -645,7 +645,7 @@ returns trigger
 language plpgsql
 security invoker
 set search_path=public
-as $
+as $$
 begin
   if private.is_garage_manager(old.garage_id) then
     return new;
@@ -674,7 +674,7 @@ begin
   new.accepted_at=coalesce(new.accepted_at,now());
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists protect_garage_invite_update on public.garage_invites;
 create trigger protect_garage_invite_update
