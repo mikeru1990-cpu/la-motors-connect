@@ -607,6 +607,276 @@ using (
   and private.is_garage_manager(garage_id)
 );
 
+create table if not exists public.garage_notifications (
+  id uuid primary key default gen_random_uuid(),
+  garage_id uuid not null references public.garages(id) on delete cascade,
+  audience text not null check (audience in ('staff','customer')),
+  user_id uuid references auth.users(id) on delete cascade,
+  kind text not null default 'system',
+  title text not null,
+  body text not null default '',
+  link text,
+  source_type text,
+  source_id uuid,
+  created_at timestamptz not null default now(),
+  check (
+    (audience='staff' and user_id is null)
+    or (audience='customer' and user_id is not null)
+  )
+);
+
+create index if not exists garage_notifications_garage_created_idx
+on public.garage_notifications(garage_id,created_at desc);
+create index if not exists garage_notifications_user_created_idx
+on public.garage_notifications(user_id,created_at desc);
+
+create table if not exists public.garage_notification_reads (
+  notification_id uuid not null references public.garage_notifications(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  read_at timestamptz not null default now(),
+  primary key(notification_id,user_id)
+);
+
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  garage_id uuid references public.garages(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth_key text not null,
+  user_agent text,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists push_subscriptions_user_id_idx
+on public.push_subscriptions(user_id);
+
+alter table public.garage_notifications enable row level security;
+alter table public.garage_notification_reads enable row level security;
+alter table public.push_subscriptions enable row level security;
+
+drop policy if exists "staff read active garage notifications" on public.garage_notifications;
+create policy "staff read active garage notifications"
+on public.garage_notifications for select
+to authenticated
+using (
+  audience='staff'
+  and garage_id=private.active_garage_id()
+  and private.has_garage_permission(garage_id,'dashboard')
+);
+
+drop policy if exists "customers read own notifications" on public.garage_notifications;
+create policy "customers read own notifications"
+on public.garage_notifications for select
+to authenticated
+using (
+  audience='customer'
+  and user_id=(select auth.uid())
+);
+
+drop policy if exists "users read own notification receipts" on public.garage_notification_reads;
+create policy "users read own notification receipts"
+on public.garage_notification_reads for select
+to authenticated
+using (user_id=(select auth.uid()));
+
+drop policy if exists "users mark accessible notifications read" on public.garage_notification_reads;
+create policy "users mark accessible notifications read"
+on public.garage_notification_reads for insert
+to authenticated
+with check (
+  user_id=(select auth.uid())
+  and exists (
+    select 1
+    from public.garage_notifications n
+    where n.id=notification_id
+      and (
+        (n.audience='customer' and n.user_id=(select auth.uid()))
+        or (
+          n.audience='staff'
+          and n.garage_id=private.active_garage_id()
+          and private.has_garage_permission(n.garage_id,'dashboard')
+        )
+      )
+  )
+);
+
+drop policy if exists "users clear own notification receipts" on public.garage_notification_reads;
+create policy "users clear own notification receipts"
+on public.garage_notification_reads for delete
+to authenticated
+using (user_id=(select auth.uid()));
+
+drop policy if exists "users read own push subscriptions" on public.push_subscriptions;
+create policy "users read own push subscriptions"
+on public.push_subscriptions for select
+to authenticated
+using (user_id=(select auth.uid()));
+
+drop policy if exists "users create own push subscriptions" on public.push_subscriptions;
+create policy "users create own push subscriptions"
+on public.push_subscriptions for insert
+to authenticated
+with check (
+  user_id=(select auth.uid())
+  and (
+    garage_id is null
+    or private.is_garage_member(garage_id)
+  )
+);
+
+drop policy if exists "users update own push subscriptions" on public.push_subscriptions;
+create policy "users update own push subscriptions"
+on public.push_subscriptions for update
+to authenticated
+using (user_id=(select auth.uid()))
+with check (
+  user_id=(select auth.uid())
+  and (
+    garage_id is null
+    or private.is_garage_member(garage_id)
+  )
+);
+
+drop policy if exists "users delete own push subscriptions" on public.push_subscriptions;
+create policy "users delete own push subscriptions"
+on public.push_subscriptions for delete
+to authenticated
+using (user_id=(select auth.uid()));
+
+create or replace function public.notify_booking_created()
+returns trigger
+language plpgsql
+security definer
+set search_path=public
+as $notify$
+declare
+  is_sales boolean;
+begin
+  is_sales :=
+    new.service in ('Vehicle Viewing','Vehicle Sourcing','Part Exchange Valuation')
+    or coalesce(new.notes,'') ~* '(part exchange|part-exchange|px\y)';
+
+  insert into public.garage_notifications(
+    garage_id,audience,kind,title,body,link,source_type,source_id
+  )
+  values(
+    new.garage_id,
+    'staff',
+    case when is_sales then 'sales' else 'booking' end,
+    case when is_sales then 'New vehicle-sales enquiry' else 'New workshop booking request' end,
+    new.customer_name || ' · ' || new.service || ' · ' || new.registration,
+    case when is_sales then '/dashboard/sales' else '/dashboard/bookings' end,
+    'booking',
+    new.id
+  );
+  return new;
+end;
+$notify$;
+
+drop trigger if exists booking_created_notification on public.bookings;
+create trigger booking_created_notification
+after insert on public.bookings
+for each row execute function public.notify_booking_created();
+
+create or replace function public.notify_job_status_changed()
+returns trigger
+language plpgsql
+security definer
+set search_path=public
+as $notify$
+declare
+  heading text;
+  detail text;
+begin
+  if new.status is not distinct from old.status or new.user_id is null then
+    return new;
+  end if;
+
+  heading := case new.status
+    when 'booked' then 'Booking confirmed'
+    when 'in_progress' then 'Work has started'
+    when 'waiting_parts' then 'Waiting for parts'
+    when 'ready' then 'Vehicle ready to collect'
+    when 'completed' then 'Job completed'
+    when 'cancelled' then 'Job cancelled'
+    else 'Vehicle update'
+  end;
+
+  detail := new.registration || ' · ' || new.job_type;
+
+  insert into public.garage_notifications(
+    garage_id,audience,user_id,kind,title,body,link,source_type,source_id
+  )
+  values(
+    new.garage_id,'customer',new.user_id,'job',heading,detail,'/my-garage','job',new.id
+  );
+  return new;
+end;
+$notify$;
+
+drop trigger if exists job_status_customer_notification on public.job_cards;
+create trigger job_status_customer_notification
+after update of status on public.job_cards
+for each row execute function public.notify_job_status_changed();
+
+create or replace function public.notify_quote_sent()
+returns trigger
+language plpgsql
+security definer
+set search_path=public
+as $notify$
+begin
+  if new.user_id is not null
+     and new.status='sent'
+     and old.status is distinct from new.status
+  then
+    insert into public.garage_notifications(
+      garage_id,audience,user_id,kind,title,body,link,source_type,source_id
+    )
+    values(
+      new.garage_id,'customer',new.user_id,'finance','New quote available',
+      new.registration || ' · £' || to_char(new.amount,'FM999999990.00'),
+      '/my-garage','quote',new.id
+    );
+  end if;
+  return new;
+end;
+$notify$;
+
+drop trigger if exists quote_sent_customer_notification on public.quotes;
+create trigger quote_sent_customer_notification
+after update of status on public.quotes
+for each row execute function public.notify_quote_sent();
+
+create or replace function public.notify_invoice_created()
+returns trigger
+language plpgsql
+security definer
+set search_path=public
+as $notify$
+begin
+  if new.user_id is not null and new.status='unpaid' then
+    insert into public.garage_notifications(
+      garage_id,audience,user_id,kind,title,body,link,source_type,source_id
+    )
+    values(
+      new.garage_id,'customer',new.user_id,'finance','New invoice available',
+      new.registration || ' · £' || to_char(new.amount,'FM999999990.00'),
+      '/my-garage','invoice',new.id
+    );
+  end if;
+  return new;
+end;
+$notify$;
+
+drop trigger if exists invoice_customer_notification on public.invoices;
+create trigger invoice_customer_notification
+after insert on public.invoices
+for each row execute function public.notify_invoice_created();
+
 -- Carry customer identity from booking -> job -> quote/invoice.
 create or replace function public.sync_job_tenant_identity()
 returns trigger
@@ -1245,8 +1515,16 @@ grant select,insert,update,delete on public.garage_memberships to authenticated;
 grant select,insert,update,delete on public.garage_invites to authenticated;
 grant select,insert,update on public.garage_user_preferences to authenticated;
 grant select,insert,update,delete on public.job_checkins to authenticated;
+grant select on public.garage_notifications to authenticated;
+grant select,insert,delete on public.garage_notification_reads to authenticated;
+grant select,insert,update,delete on public.push_subscriptions to authenticated;
 
 -- Timestamps.
+drop trigger if exists push_subscriptions_updated_at on public.push_subscriptions;
+create trigger push_subscriptions_updated_at
+before update on public.push_subscriptions
+for each row execute function public.set_updated_at();
+
 drop trigger if exists job_checkins_updated_at on public.job_checkins;
 create trigger job_checkins_updated_at
 before update on public.job_checkins
