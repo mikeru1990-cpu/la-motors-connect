@@ -2,11 +2,12 @@ import Link from 'next/link';
 import {getSupabase} from '../../../lib/supabase';
 import {demoStockBySlug} from '../../../lib/demo-stock';
 import VehicleGallery from './VehicleGallery';
+import {getPublicGarage} from '../../../lib/garage-os';
 
 export default async function Vehicle({params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const supabase=getSupabase();let car:any=demoStockBySlug(slug)||null;let live=false;
  if(car)car={...car,mot:null,service_history:null,colour:car.make==='SEAT'?'Red':car.make==='Renault'?'Black':null,description:'Current L.A Motors advertised stock used to demonstrate the showroom. Contact Liam for the full specification, history and viewing availability.'};
- if(supabase){const {data,error}=await supabase.from('stock_vehicles').select('*').eq('slug',slug).in('status',['available','reserved']).maybeSingle();if(!error&&data){car=data;live=true}}
+ if(supabase){const{garage}=await getPublicGarage(supabase);let query=supabase.from('stock_vehicles').select('*').eq('slug',slug).in('status',['available','reserved']);if(garage?.id)query=query.eq('garage_id',garage.id);const{data,error}=await query.maybeSingle();if(!error&&data){car=data;live=true}}
  if(!car)return <main className="shell section"><Link className="textLink" href="/cars">← Back to showroom</Link><div className="panel"><h1>Vehicle not found</h1><p className="muted">This advert may have been removed or sold.</p><Link className="btn" href="/cars">View current stock</Link></div></main>;
  const name=`${car.make} ${car.model}${car.derivative?` ${car.derivative}`:''}`;
  const paramsBase=new URLSearchParams({service:'Vehicle Viewing',vehicle:name});if(car.registration)paramsBase.set('registration',car.registration);const viewingHref=`/booking?${paramsBase.toString()}`;const pxHref=`/part-exchange?target=${encodeURIComponent(name)}`;
