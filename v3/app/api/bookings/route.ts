@@ -31,9 +31,9 @@ export async function POST(request:Request){
 
     let validService=salesServices.has(service);
     if(garageId&&!salesServices.has(service)){
-      const configured=await anon.from('garage_services').select('id').eq('garage_id',garageId).eq('name',service).eq('active',true).maybeSingle();
-      if(!configured.error&&configured.data)validService=true;
-      else if(configured.error?.code==='42P01'&&!garageSlug&&legacyServices.has(service))validService=true;
+      const configured=await anon.from('garage_services').select('id').eq('garage_id',garageId).eq('booking_value',service).eq('enabled',true).eq('online_booking',true).limit(1);
+      if(!configured.error&&configured.data?.length)validService=true;
+      else if((configured.error?.code==='42P01'||configured.error?.code==='42703')&&!garageSlug&&legacyServices.has(service))validService=true;
     }else if(!garageId&&!garageSlug&&legacyServices.has(service)){
       validService=true;
     }
@@ -72,6 +72,6 @@ export async function POST(request:Request){
     return NextResponse.json({ok:true,message:'Booking request received.',linkedToGarage:!!userId,garageName:garage?.name||'L.A Motors'});
   }catch(error){
     console.error('Booking request failed',error);
-    return NextResponse.json({ok:false,error:'We could not send that request. Please try again or call Liam on 07484 770941.'},{status:400});
+    return NextResponse.json({ok:false,error:'We could not send that request. Please try again or contact the garage directly.'},{status:400});
   }
 }
