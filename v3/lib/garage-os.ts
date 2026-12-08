@@ -91,7 +91,7 @@ const rolePermissions:Record<GarageRole,GaragePermission[]>={
  technician:['dashboard','workshop','customers','parts'],
  sales:['dashboard','customers','sales','stock','follow_up'],
  staff:['dashboard','workshop','customers','parts','follow_up'],
- viewer:['dashboard','performance']
+ viewer:['dashboard']
 };
 
 export function roleCan(role:GarageRole|undefined|null,permission:GaragePermission){
