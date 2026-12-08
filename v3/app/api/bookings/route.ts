@@ -22,6 +22,9 @@ export async function POST(request:Request){
     const anon=getSupabase();
     if(!anon)return NextResponse.json({ok:false,error:'Booking service is temporarily unavailable. Please call Liam on 07484 770941.'},{status:503});
 
+    const garageLookup=await anon.from('garages').select('id').eq('slug','la-motors-stroud').in('status',['trial','active']).maybeSingle();
+    const garageId=!garageLookup.error&&garageLookup.data?.id?garageLookup.data.id:null;
+
     const authHeader=request.headers.get('authorization')||'';
     const token=authHeader.startsWith('Bearer ')?authHeader.slice(7).trim():'';
     let userId:string|null=null;
@@ -35,7 +38,7 @@ export async function POST(request:Request){
       }
     }
 
-    const payload={service,registration,vehicle,preferred_date:preferredDate,customer_name:customerName,phone,notes,status:'pending',user_id:userId};
+    const payload={service,registration,vehicle,preferred_date:preferredDate,customer_name:customerName,phone,notes,status:'pending',user_id:userId,...(garageId?{garage_id:garageId}:{})};
     let result=await supabase.from('bookings').insert(payload);
     if(result.error?.code==='42703'){
       const legacy={service,registration,vehicle,preferred_date:preferredDate,customer_name:customerName,phone,notes,status:'pending'};
