@@ -746,7 +746,7 @@ create policy "garage staff read bookings"
 on public.bookings for select
 to authenticated
 using (
-  private.is_garage_member(garage_id)
+  private.can_access_booking(garage_id,service,notes)
   or user_id=(select auth.uid())
 );
 
@@ -754,44 +754,103 @@ drop policy if exists "garage staff update bookings" on public.bookings;
 create policy "garage staff update bookings"
 on public.bookings for update
 to authenticated
-using (private.is_garage_member(garage_id))
-with check (private.is_garage_member(garage_id));
+using (private.can_access_booking(garage_id,service,notes))
+with check (private.can_access_booking(garage_id,service,notes));
 
 drop policy if exists "garage staff manage customers" on public.customers;
-create policy "garage staff manage customers"
-on public.customers for all
+drop policy if exists "garage staff read customers" on public.customers;
+create policy "garage staff read customers"
+on public.customers for select
 to authenticated
-using (private.is_garage_member(garage_id))
-with check (private.is_garage_member(garage_id));
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'customers'));
+drop policy if exists "garage staff insert customers" on public.customers;
+create policy "garage staff insert customers"
+on public.customers for insert
+to authenticated
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'customers'));
+drop policy if exists "garage staff update customers" on public.customers;
+create policy "garage staff update customers"
+on public.customers for update
+to authenticated
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'customers'))
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'customers'));
+drop policy if exists "garage managers delete customers" on public.customers;
+create policy "garage managers delete customers"
+on public.customers for delete
+to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
 
 drop policy if exists "garage staff manage vehicles" on public.vehicles;
-create policy "garage staff manage vehicles"
-on public.vehicles for all
+drop policy if exists "garage staff read vehicles" on public.vehicles;
+create policy "garage staff read vehicles"
+on public.vehicles for select
 to authenticated
-using (private.is_garage_member(garage_id))
-with check (private.is_garage_member(garage_id));
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'customers'));
+drop policy if exists "garage staff insert vehicles" on public.vehicles;
+create policy "garage staff insert vehicles"
+on public.vehicles for insert
+to authenticated
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'customers'));
+drop policy if exists "garage staff update vehicles" on public.vehicles;
+create policy "garage staff update vehicles"
+on public.vehicles for update
+to authenticated
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'customers'))
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'customers'));
+drop policy if exists "garage managers delete vehicles" on public.vehicles;
+create policy "garage managers delete vehicles"
+on public.vehicles for delete
+to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
 
 drop policy if exists "public can browse available stock" on public.stock_vehicles;
 drop policy if exists "public browse active garage stock" on public.stock_vehicles;
-create policy "public browse active garage stock"
+drop policy if exists "anonymous browse active garage stock" on public.stock_vehicles;
+create policy "anonymous browse active garage stock"
 on public.stock_vehicles for select
-to anon,authenticated
+to anon
 using (
   status in ('available','reserved')
   and exists (
     select 1 from public.garages g
-    where g.id=garage_id
-      and g.status in ('trial','active')
-      and g.public_showroom=true
+    where g.id=garage_id and g.status='active' and g.public_showroom=true
+  )
+);
+drop policy if exists "customers browse active garage stock" on public.stock_vehicles;
+create policy "customers browse active garage stock"
+on public.stock_vehicles for select
+to authenticated
+using (
+  not public.is_staff()
+  and status in ('available','reserved')
+  and exists (
+    select 1 from public.garages g
+    where g.id=garage_id and g.status='active' and g.public_showroom=true
   )
 );
 
 drop policy if exists "garage staff manage stock" on public.stock_vehicles;
-create policy "garage staff manage stock"
-on public.stock_vehicles for all
+drop policy if exists "garage staff read stock" on public.stock_vehicles;
+create policy "garage staff read stock"
+on public.stock_vehicles for select
 to authenticated
-using (private.is_garage_member(garage_id))
-with check (private.is_garage_member(garage_id));
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'stock'));
+drop policy if exists "garage staff insert stock" on public.stock_vehicles;
+create policy "garage staff insert stock"
+on public.stock_vehicles for insert
+to authenticated
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'stock'));
+drop policy if exists "garage staff update stock" on public.stock_vehicles;
+create policy "garage staff update stock"
+on public.stock_vehicles for update
+to authenticated
+using (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'stock'))
+with check (garage_id=private.active_garage_id() and private.has_garage_permission(garage_id,'stock'));
+drop policy if exists "garage managers delete stock" on public.stock_vehicles;
+create policy "garage managers delete stock"
+on public.stock_vehicles for delete
+to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
 
 drop policy if exists "garage staff manage job cards" on public.job_cards;
 create policy "garage staff manage job cards"
