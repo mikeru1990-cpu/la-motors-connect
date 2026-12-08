@@ -11,7 +11,7 @@ type Stock={id:string;status:string;price:number|null;updated_at:string;created_
 type CostItem={id:string;job_id:string;quantity:number;unit_cost:number;unit_price:number};
 
 function money(v:number){return '£'+Number(v||0).toLocaleString('en-GB',{minimumFractionDigits:0,maximumFractionDigits:0})}
-function isSales(b:Booking){return b.service==='Vehicle Viewing'||b.service==='Vehicle Sourcing'||/part exchange|part-exchange|px\b/i.test(b.notes||'')}
+function isSales(b:Booking){return b.service==='Vehicle Viewing'||b.service==='Vehicle Sourcing'||b.service==='Part Exchange Valuation'||/part exchange|part-exchange|px\b/i.test(b.notes||'')}
 function startDate(days:number){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-days+1);return d}
 function inPeriod(v:string|null|undefined,start:Date){if(!v)return false;const d=new Date(v);return !Number.isNaN(d.getTime())&&d>=start}
 function monthKey(d:Date){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
