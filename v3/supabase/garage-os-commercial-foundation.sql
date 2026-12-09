@@ -89,7 +89,8 @@ begin
   if not exists (select 1 from public.garages where slug='la-motors-stroud' and id='10000000-0000-0000-0000-000000000001'::uuid) then
     raise exception 'Existing L.A Motors tenant ID differs from the bootstrap ID; reconcile before activation';
   end if;
-end $;
+end;
+$$;
 
 create table if not exists public.garage_memberships (
   id uuid primary key default gen_random_uuid(),
