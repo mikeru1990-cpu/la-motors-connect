@@ -2,6 +2,8 @@
 import {FormEvent,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {getBrowserSupabase} from '../../../lib/supabase-browser';
+import {getStaffGarages,oneGarage,roleCan,garageAddress,type GarageProfile} from '../../../lib/garage-os';
+import {missingPlannerTable} from '../../../lib/workshop-planner';
 
 type Part={id:string;part_number:string|null;name:string;supplier:string|null;supplier_part_number:string|null;location:string|null;quantity:number;reorder_level:number;unit_cost:number;unit_price:number;notes:string;active:boolean;created_at:string;updated_at:string};
 type Movement={id:string;inventory_part_id:string;job_id:string|null;movement_type:'receive'|'use'|'adjust';quantity:number;unit_cost:number;note:string;created_at:string};
@@ -12,33 +14,34 @@ function niceDate(v:string){const d=new Date(v);return Number.isNaN(d.getTime())
 
 export default function PartsStock(){
  const supabase=useMemo(()=>getBrowserSupabase(),[]);
+ const[scope,setScope]=useState<{id:string|null;garage:GarageProfile|null}|null>(null);
  const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[parts,setParts]=useState<Part[]>([]),[movements,setMovements]=useState<Movement[]>([]),[jobs,setJobs]=useState<Job[]>([]),[form,setForm]=useState<any>(blank),[message,setMessage]=useState(''),[available,setAvailable]=useState(true),[filter,setFilter]=useState<'all'|'low'>('all'),[query,setQuery]=useState(''),[showNew,setShowNew]=useState(false),[movementPart,setMovementPart]=useState<Part|null>(null),[mode,setMode]=useState<'receive'|'use'|'adjust'>('receive'),[qty,setQty]=useState('1'),[jobId,setJobId]=useState(''),[note,setNote]=useState(''),[working,setWorking]=useState(false);
 
- useEffect(()=>{(async()=>{if(!supabase){setReady(true);return}const{data:{session}}=await supabase.auth.getSession();if(!session){setReady(true);return}const{data:isStaff}=await supabase.rpc('is_staff');setStaff(!!isStaff);if(isStaff)await load();setReady(true)})()},[supabase]);
+ useEffect(()=>{(async()=>{try{if(!supabase)return;const{data:{user}}=await supabase.auth.getUser();if(!user)return;const base=await getStaffGarages(supabase);let target:{id:string|null;garage:GarageProfile|null}|null=null;
+ if(!base.error){const a=await supabase.rpc('active_garage_id');if(a.error)return;const m=base.memberships.find(x=>x.active&&x.garage_id===a.data);const g=oneGarage(m?.garages);if(!m||!g||!roleCan(m.role,'parts')||!['active','trial'].includes(g.status))return;target={id:g.id,garage:g}}
+ else if(missingPlannerTable(base.error.code)){const probe=await supabase.from('garages').select('id').limit(1);if(!missingPlannerTable(probe.error?.code))return;const legacy=await supabase.rpc('is_staff');if(legacy.error||legacy.data!==true)return;target={id:null,garage:null}}
+ else return;setScope(target);setStaff(true);await load(target);
+ }catch{setMessage('Could not verify stock permissions.')}finally{setReady(true)}})()},[supabase]);
 
- async function load(){
-  if(!supabase)return;setMessage('');
-  const[p,m,j]=await Promise.all([
-   supabase.from('inventory_parts').select('*').eq('active',true).order('name',{ascending:true}),
-   supabase.from('inventory_movements').select('*').order('created_at',{ascending:false}).limit(50),
-   supabase.from('job_cards').select('id,registration,customer_name,job_type,status,scheduled_date').in('status',['booked','in_progress','waiting_parts','ready']).order('scheduled_date',{ascending:true}).limit(200)
-  ]);
+ async function load(target=scope){
+  if(!supabase||!target)return;setMessage('');
+  let pq=supabase.from('inventory_parts').select('*').eq('active',true).order('name',{ascending:true});let mq=supabase.from('inventory_movements').select('*').order('created_at',{ascending:false}).limit(50);let jq=supabase.from('job_cards').select('id,registration,customer_name,job_type,status,scheduled_date').in('status',['booked','in_progress','waiting_parts','ready']).order('scheduled_date',{ascending:true}).limit(200);if(target.id){pq=pq.eq('garage_id',target.id);mq=mq.eq('garage_id',target.id);jq=jq.eq('garage_id',target.id)}const[p,m,j]=await Promise.all([pq,mq,jq]);
   if(p.error){if(p.error.code==='42P01'||/inventory_parts/i.test(p.error.message)){setAvailable(false);setParts([]);setMovements([]);setJobs((j.data||[]) as Job[]);return}setMessage(p.error.message);return}
   setAvailable(true);setParts((p.data||[]) as Part[]);if(!m.error)setMovements((m.data||[]) as Movement[]);if(!j.error)setJobs((j.data||[]) as Job[]);
  }
 
  async function addPart(e:FormEvent){
-  e.preventDefault();if(!supabase)return;setWorking(true);setMessage('');
-  const payload={part_number:form.part_number.trim()||null,name:form.name.trim(),supplier:form.supplier.trim()||null,supplier_part_number:form.supplier_part_number.trim()||null,location:form.location.trim()||null,quantity:Number(form.quantity||0),reorder_level:Number(form.reorder_level||0),unit_cost:Number(form.unit_cost||0),unit_price:Number(form.unit_price||0),notes:form.notes.trim()};
+  e.preventDefault();if(!supabase||!scope||working)return;setWorking(true);setMessage('');
+  const payload={...(scope.id?{garage_id:scope.id}:{}),part_number:form.part_number.trim()||null,name:form.name.trim(),supplier:form.supplier.trim()||null,supplier_part_number:form.supplier_part_number.trim()||null,location:form.location.trim()||null,quantity:Number(form.quantity||0),reorder_level:Number(form.reorder_level||0),unit_cost:Number(form.unit_cost||0),unit_price:Number(form.unit_price||0),notes:form.notes.trim()};
   const{data,error}=await supabase.from('inventory_parts').insert(payload).select('*').single();setWorking(false);
   if(error){setMessage(error.message);return}setParts(v=>[...v,data as Part].sort((a,b)=>a.name.localeCompare(b.name)));setForm(blank);setShowNew(false);setMessage('Part added to stock.');
  }
 
- async function patch(id:string,changes:Partial<Part>,success='Part updated.'){if(!supabase)return;const{error}=await supabase.from('inventory_parts').update(changes).eq('id',id);if(error)return setMessage(error.message);setParts(v=>v.map(p=>p.id===id?{...p,...changes}:p));setMessage(success)}
+ async function patch(id:string,changes:Partial<Part>,success='Part updated.'){if(!supabase||!scope)return;let q=supabase.from('inventory_parts').update(changes).eq('id',id);if(scope.id)q=q.eq('garage_id',scope.id);const{data,error}=await q.select('id').maybeSingle();if(error||!data)return setMessage(error?.message||'Part was not updated.');setParts(v=>v.map(p=>p.id===id?{...p,...changes}:p));setMessage(success)}
 
  function openMovement(p:Part,next:'receive'|'use'|'adjust'){setMovementPart(p);setMode(next);setQty('1');setJobId('');setNote('')}
  async function applyMovement(e:FormEvent){
-  e.preventDefault();if(!supabase||!movementPart)return;const n=Number(qty||0);if(n<=0)return setMessage('Enter a quantity greater than zero.');if(mode==='use'&&!jobId)return setMessage('Choose the job using this part.');
+  e.preventDefault();if(!supabase||!scope||!movementPart||working)return;const n=Number(qty||0);if(!Number.isFinite(n)||n<=0)return setMessage('Enter a quantity greater than zero.');if(mode==='use'&&!jobId)return setMessage('Choose the job using this part.');
   setWorking(true);setMessage('');const delta=mode==='use'?-n:n;
   const{data,error}=await supabase.rpc('adjust_inventory_part',{target_part_id:movementPart.id,quantity_change:delta,movement_kind:mode,target_job_id:mode==='use'?jobId:null,movement_note:note});setWorking(false);
   if(error){setMessage(error.message);return}
@@ -63,10 +66,10 @@ export default function PartsStock(){
 
    {showNew&&<form className="partsNewForm" onSubmit={addPart}><div className="quickJobHead"><div><span className="premiumEyebrow">New stock line</span><h2>Add part or consumable</h2></div><button type="button" onClick={()=>setShowNew(false)}>×</button></div><div className="formGrid"><label>PART NUMBER<input value={form.part_number} onChange={e=>setForm({...form,part_number:e.target.value})}/></label><label>NAME<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label>SUPPLIER<input value={form.supplier} onChange={e=>setForm({...form,supplier:e.target.value})}/></label><label>SUPPLIER PART NO.<input value={form.supplier_part_number} onChange={e=>setForm({...form,supplier_part_number:e.target.value})}/></label><label>LOCATION<input value={form.location} onChange={e=>setForm({...form,location:e.target.value})} placeholder="Shelf / bin"/></label><label>START QTY<input type="number" min="0" step="0.01" value={form.quantity} onChange={e=>setForm({...form,quantity:e.target.value})}/></label><label>REORDER AT<input type="number" min="0" step="0.01" value={form.reorder_level} onChange={e=>setForm({...form,reorder_level:e.target.value})}/></label><label>COST EACH £<input type="number" min="0" step="0.01" value={form.unit_cost} onChange={e=>setForm({...form,unit_cost:e.target.value})}/></label><label>SELL EACH £<input type="number" min="0" step="0.01" value={form.unit_price} onChange={e=>setForm({...form,unit_price:e.target.value})}/></label><label className="full">NOTES<textarea value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></label></div><button className="workshopPrimary" disabled={!available||working}>{working?'Saving…':'Add Stock Line'}</button></form>}
 
-   <section className="partsControls"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search part number, name, supplier or location…"/><div><button className={filter==='all'?'active':''} onClick={()=>setFilter('all')}>All {parts.length}</button><button className={filter==='low'?'active':''} onClick={()=>setFilter('low')}>Low Stock {low.length}</button><button onClick={load}>↻ Refresh</button></div></section>
+   <section className="partsControls"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search part number, name, supplier or location…"/><div><button className={filter==='all'?'active':''} onClick={()=>setFilter('all')}>All {parts.length}</button><button className={filter==='low'?'active':''} onClick={()=>setFilter('low')}>Low Stock {low.length}</button><button onClick={()=>load()}>↻ Refresh</button></div></section>
 
    <div className="partsGrid">
-    <section className="partsList">{shown.length===0?<div className="partsEmpty">No parts in this view.</div>:shown.map(p=>{const isLow=Number(p.quantity)<=Number(p.reorder_level);return <article className={isLow?'low':''} key={p.id}><div className="partIdentity"><span className="partCode">{p.part_number||'NO PART NO.'}</span><div><h3>{p.name}</h3><p>{p.supplier||'No supplier'}{p.location?' · '+p.location:''}</p></div></div><div className="partQty"><small>ON HAND</small><b>{Number(p.quantity).toFixed(2)}</b><span>Reorder at {Number(p.reorder_level).toFixed(2)}</span></div><div className="partMoney"><small>COST / SELL</small><b>{money(p.unit_cost)} / {money(p.unit_price)}</b><span>{money(Number(p.quantity)*Number(p.unit_cost))} held</span></div><div className="partActions"><button onClick={()=>openMovement(p,'receive')}>Receive</button><button onClick={()=>openMovement(p,'use')}>Use on Job</button><button onClick={()=>patch(p.id,{active:false},'Part archived from active stock.')}>Archive</button></div></article>})}</section>
+    <section className="partsList">{shown.length===0?<div className="partsEmpty">No parts in this view.</div>:shown.map(p=>{const isLow=Number(p.quantity)<=Number(p.reorder_level);return <article className={isLow?'low':''} key={p.id}><div className="partIdentity"><span className="partCode">{p.part_number||'NO PART NO.'}</span><div><h3>{p.name}</h3><p>{p.supplier||'No supplier'}{p.location?' · '+p.location:''}</p></div></div><div className="partQty"><small>ON HAND</small><b>{Number(p.quantity).toFixed(2)}</b><span>Reorder at {Number(p.reorder_level).toFixed(2)}</span></div><div className="partMoney"><small>COST / SELL</small><b>{money(p.unit_cost)} / {money(p.unit_price)}</b><span>{money(Number(p.quantity)*Number(p.unit_cost))} held</span></div><div className="partActions"><button onClick={()=>openMovement(p,'receive')}>Receive</button><button onClick={()=>openMovement(p,'use')}>Use on Job</button><button onClick={()=>{if(Number(p.quantity)!==0){setMessage('Review and reconcile remaining stock before archiving.');return}if(window.confirm('Archive this empty stock line?'))void patch(p.id,{active:false},'Part archived from active stock.')}}>Archive</button></div></article>})}</section>
 
     <aside className="partsHistory"><div className="plannerSectionHead"><div><span className="premiumEyebrow">Recent Stock Activity</span><h2>Movements</h2></div></div>{movements.length===0?<div className="partsEmpty">No stock movements yet.</div>:movements.slice(0,20).map(m=>{const p=parts.find(x=>x.id===m.inventory_part_id),j=jobs.find(x=>x.id===m.job_id);return <article key={m.id}><span className={'movementType '+m.movement_type}>{m.movement_type}</span><div><b>{p?.name||'Part'}</b><small>{j?j.registration+' · '+j.job_type:(m.note||'Stock movement')}</small></div><strong>{m.quantity>0?'+':''}{Number(m.quantity).toFixed(2)}</strong><time>{niceDate(m.created_at)}</time></article>})}</aside>
    </div>
