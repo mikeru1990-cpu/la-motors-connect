@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {getBrowserSupabase} from '../../lib/supabase-browser';
 import {resolveWorkspace,workspaceCan,type Workspace} from '../../lib/garage-os';
 import {dashboardPermissions} from '../../lib/dashboard-access';
+import StaffShell from './staff-shell';
 
 export default function DashboardLayout({children}:{children:ReactNode}){
  const pathname=usePathname(),db=useMemo(()=>getBrowserSupabase(),[]);
@@ -37,5 +38,5 @@ export default function DashboardLayout({children}:{children:ReactNode}){
  if(pathname==='/dashboard')return <>{children}</>;
  if(!access||access.path!==pathname)return <main className="dashLoading">Verifying garage workspace…</main>;
  if(!access.scope)return <main className="dashLogin"><div className="customerCard"><h1>Workspace access required</h1><p>{access.error}</p><Link className="customerPrimary" href="/dashboard">Return to dashboard</Link><button onClick={()=>{setAccess(null);setRevision(v=>v+1)}}>Retry</button></div></main>;
- return <div key={(access.scope.id||'legacy')+':'+epoch}>{children}</div>;
+ return <StaffShell key={(access.scope.id||'legacy')+':'+epoch} scope={access.scope}>{children}</StaffShell>;
 }
