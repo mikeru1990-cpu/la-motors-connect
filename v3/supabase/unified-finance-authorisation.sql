@@ -51,9 +51,15 @@ revoke all on function public.accept_my_quote(uuid) from public,anon,authenticat
 -- draft/sent quotes but cannot impersonate a customer. Keep historical accepted rows.
 create or replace function private.guard_commercial_quote()
 returns trigger language plpgsql security invoker set search_path=''
-as $$
+as $
+declare j public.job_cards%rowtype;
 begin
  if tg_op='INSERT' then
+  if auth.uid() is null or new.garage_id is distinct from private.active_garage_id() or not coalesce(private.has_garage_permission(new.garage_id,'finance'),false) then raise exception 'Finance access required'; end if;
+  select * into j from public.job_cards where id=new.job_id and garage_id=new.garage_id;
+  if not found or j.status='cancelled' then raise exception 'A same-garage workshop job is required'; end if;
+  if new.user_id is not null and new.user_id is distinct from j.user_id then raise exception 'Quote customer must match job'; end if;
+  new.user_id:=j.user_id; new.customer_id:=j.customer_id; new.vehicle_id:=j.vehicle_id;
   if new.status<>'draft' or new.authorised_at is not null or new.authorised_by is not null then raise exception 'New quotations must be drafts'; end if;
   return new;
  end if;
