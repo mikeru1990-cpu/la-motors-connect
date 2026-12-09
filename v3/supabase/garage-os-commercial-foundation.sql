@@ -1213,6 +1213,11 @@ with check (
       )
   )
   and (user_id is null or user_id=(select auth.uid()))
+  and status='pending'
+  and length(trim(customer_name)) between 2 and 120
+  and length(trim(phone)) between 7 and 40
+  and length(trim(registration)) between 2 and 24
+  and preferred_date >= current_date
 );
 
 drop policy if exists "garage staff read bookings" on public.bookings;
