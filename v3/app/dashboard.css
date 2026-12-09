@@ -173,3 +173,13 @@
 .garageServiceList>article{grid-template-columns:56px minmax(260px,1.25fr) minmax(150px,.65fr) 140px}.garageServiceMain label:nth-child(2) input{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#52636d}.garageServiceNewChecks{display:grid;grid-template-columns:1fr 1fr;gap:6px}.garageServiceNewChecks label{display:flex!important;gap:7px!important;align-items:center;background:#f5f8fa;border:1px solid #e0e7eb;padding:8px}.garageServiceNewChecks input{width:16px;height:16px;accent-color:#159fff}.garageServiceActions{grid-template-columns:1fr!important}.garageServiceActions button{white-space:nowrap}
 @media(max-width:900px){.garageServiceList>article{grid-template-columns:54px 1fr 1fr}.garageServiceActions{grid-column:1/-1;grid-template-columns:repeat(4,1fr)!important}}
 @media(max-width:600px){.garageServiceList>article{grid-template-columns:48px 1fr}.garageServiceMain{grid-column:2}.garageServicePrice{grid-column:1/-1}.garageServiceActions{grid-template-columns:1fr 1fr!important}.garageServiceNewChecks{grid-template-columns:1fr}}
+
+
+/* Garage OS 315 — workshop overview and quick filters */
+.plannerOverview{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:12px 0}
+.plannerOverview article{background:#07111a;color:#fff;border-top:3px solid #159fff;padding:14px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.plannerOverview article:nth-child(2){border-color:#e59b36}.plannerOverview article:nth-child(3){border-color:#8295a4}
+.plannerOverview article small{font-size:10px;letter-spacing:.07em;font-weight:800;color:#b0c3d0}.plannerOverview article strong{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}.plannerOverview article span{font-size:12px;color:#d2dfe7}
+.plannerFilters{display:flex;gap:10px;align-items:end;margin:0 0 12px;flex-wrap:wrap}.plannerFilters label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;flex:1;min-width:140px}.plannerFilters input,.plannerFilters select{width:100%;min-height:44px;box-sizing:border-box;border:1px solid #ccd6df;border-radius:5px;padding:8px 10px;background:white;color:#07111a;font:inherit}
+.plannerToolbar .plannerViewToggle{flex-wrap:wrap}.plannerRequestWide>button{min-height:44px;background:#07111a;color:#fff;border:0;padding:8px 12px;font-weight:700;border-radius:4px}
+@media(max-width:700px){.plannerOverview{grid-template-columns:repeat(2,minmax(0,1fr))}.plannerOverview article:first-child{grid-column:1/-1}.plannerOverview article{padding:10px}.plannerOverview article strong{font-size:24px}.plannerFilters label{min-width:120px}.plannerToolbar button{min-height:40px}.plannerRequestWide>button{width:100%}}
