@@ -20,7 +20,7 @@ begin
  end loop;
  return true;
 end;
-$;
+$$;
 
 create or replace function private.valid_repair_decisions(lines jsonb, decisions jsonb)
 returns boolean language plpgsql immutable security invoker set search_path=''
@@ -34,7 +34,7 @@ begin
  end loop;
  return true;
 end;
-$;
+$$;
 revoke all on function private.valid_repair_lines(jsonb),private.valid_repair_decisions(jsonb,jsonb) from public,anon;
 grant execute on function private.valid_repair_lines(jsonb),private.valid_repair_decisions(jsonb,jsonb) to authenticated;
 
@@ -125,7 +125,7 @@ begin
  end if;
  return new;
 end;
-$;
+$$;
 revoke all on function private.guard_repair_approval() from public,anon;
 grant execute on function private.guard_repair_approval() to authenticated;
 create trigger repair_approval_guard before insert or update on public.repair_approval_requests
