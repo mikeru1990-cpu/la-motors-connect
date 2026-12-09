@@ -10,7 +10,7 @@ const fallback:Service[]=[
  {code:'DIA',name:'Diagnostics',booking_value:'Diagnostics',description:'Fault finding for warning lights, electrical problems and issues that are hard to diagnose.',price_label:'Quote',secondary_label:'Warning lights · electrical faults',cta_label:'Book Diagnostics',featured:false,sort_order:30},
  {code:'SRV',name:'Servicing',booking_value:'Servicing & Repairs',description:'Routine maintenance and servicing matched to the vehicle and its actual requirements.',price_label:'Quote',secondary_label:'Interim · full · maintenance',cta_label:'Book a Service',featured:false,sort_order:40},
  {code:'REP',name:'Repairs',booking_value:'Servicing & Repairs',description:'Mechanical repairs with clear advice before work begins and pricing based on the job.',price_label:'Quote',secondary_label:'Brakes · suspension · batteries',cta_label:'Book a Repair',featured:false,sort_order:50},
- {code:'MOT',name:'MOT',booking_value:'MOT Interest',description:'MOT testing is planned. Leave your details and L.A Motors can contact you when bookings open.',price_label:'Coming soon',secondary_label:'Register interest now',cta_label:'Register Interest',featured:false,sort_order:60}
+ {code:'MOT',name:'MOT',booking_value:'MOT Interest',description:'MOTs are now available. Request your preferred date and the garage will contact you to confirm your appointment.',price_label:'Price on request',secondary_label:'Now taking MOT bookings',cta_label:'Book Your MOT',featured:false,sort_order:60}
 ];
 
 export default async function Services(){
