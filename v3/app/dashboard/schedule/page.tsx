@@ -2,7 +2,8 @@
 import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {getBrowserSupabase} from '../../../lib/supabase-browser';
-import {getStaffGarages,oneGarage,roleCan} from '../../../lib/garage-os';
+import {getStaffGarages,oneGarage,roleCan,type GarageRole} from '../../../lib/garage-os';
+import WorkshopResources from './workshop-resources';
 import {plannerSummary,searchJob,missingPlannerTable,type PlannerJob as Job,type PlannerBooking as Booking} from '../../../lib/workshop-planner';
 
 
@@ -17,14 +18,14 @@ function customerStatus(jobStatus:string){return jobStatus==='booked'?'confirmed
 export default function SchedulePage(){
  const supabase=useMemo(()=>getBrowserSupabase(),[]);
  const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[jobs,setJobs]=useState<Job[]>([]),[bookings,setBookings]=useState<Booking[]>([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[working,setWorking]=useState('');
- const[scope,setScope]=useState<{id:string|null;name:string}|null>(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
- const[weekStart,setWeekStart]=useState(()=>startOfWeek(new Date())),[selected,setSelected]=useState(()=>localDateKey(new Date())),[view,setView]=useState<'week'|'requests'|'attention'>('week');
+ const[scope,setScope]=useState<{id:string|null;name:string;role?:GarageRole}|null>(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
+ const[weekStart,setWeekStart]=useState(()=>startOfWeek(new Date())),[selected,setSelected]=useState(()=>localDateKey(new Date())),[view,setView]=useState<'week'|'requests'|'attention'|'resources'>('week');
 
  useEffect(()=>{(async()=>{try{
   if(!supabase)return;
   const{data:s}=await supabase.auth.getSession();if(!s.session)return;
   const base=await getStaffGarages(supabase);
-  let resolved:{id:string|null;name:string}|null=null;
+  let resolved:{id:string|null;name:string;role?:GarageRole}|null=null;
   if(!base.error){
    const active=await supabase.rpc('active_garage_id');
    if(active.error){setError('Could not verify the active garage workspace.');return}
@@ -32,7 +33,7 @@ export default function SchedulePage(){
    if(!membership||!roleCan(membership.role,'workshop'))return;
    const garage=oneGarage(membership.garages);
    if(!garage||!['active','trial'].includes(garage.status))return;
-   resolved={id:membership.garage_id,name:garage.name};
+   resolved={id:membership.garage_id,name:garage.name,role:membership.role};
   }else if(missingPlannerTable(base.error.code)){
    // Only allow legacy operation when both commercial tables are absent from the API.
    const probe=await supabase.from('garages').select('id').limit(1);
@@ -113,7 +114,7 @@ export default function SchedulePage(){
    {error&&<p className="formError">{error}</p>}{notice&&<p className="formNotice">{notice}</p>}
    <section className="plannerToolbar">
     <div><button onClick={()=>shiftWeek(-1)}>← Previous</button><button onClick={()=>{const t=startOfWeek(new Date());setWeekStart(t);setSelected(localDateKey(new Date()))}}>This week</button><button onClick={()=>shiftWeek(1)}>Next →</button></div>
-    <div className="plannerViewToggle"><button className={view==='week'?'active':''} onClick={()=>setView('week')}>Workshop Week</button><button className={view==='requests'?'active':''} onClick={()=>setView('requests')}>Requests <b>{pending.length}</b></button><button className={view==='attention'?'active':''} onClick={()=>setView('attention')}>Needs attention <b>{summary.overdue.length+summary.unscheduled.length}</b></button><button disabled={!!working} onClick={()=>load()}>Refresh</button></div>
+    <div className="plannerViewToggle"><button className={view==='week'?'active':''} onClick={()=>setView('week')}>Workshop Week</button><button className={view==='requests'?'active':''} onClick={()=>setView('requests')}>Requests <b>{pending.length}</b></button><button className={view==='attention'?'active':''} onClick={()=>setView('attention')}>Needs attention <b>{summary.overdue.length+summary.unscheduled.length}</b></button><button className={view==='resources'?'active':''} onClick={()=>setView('resources')}>Technicians</button><button disabled={!!working} onClick={()=>load()}>Refresh</button></div>
    </section>
 
    <section className="plannerOverview" aria-label="Workshop workload"><article><small>THIS WEEK</small><strong>{summary.week.length}</strong><span>Scheduled open jobs</span></article><article><small>OVERDUE</small><strong>{summary.overdue.length}</strong><span>Past date, not ready</span></article><article><small>UNSCHEDULED</small><strong>{summary.unscheduled.length}</strong><span>Needs a date</span></article><article><small>WAITING PARTS</small><strong>{summary.waiting.length}</strong><span>All open jobs</span></article><article><small>READY</small><strong>{summary.ready.length}</strong><span>Awaiting completion</span></article></section>
@@ -142,7 +143,7 @@ export default function SchedulePage(){
       {unscheduled.length>0&&<section><div className="plannerSectionHead"><div><span className="premiumEyebrow">Needs planning</span><h2>{unscheduled.length} unscheduled</h2></div></div>{unscheduled.map(j=><article className="plannerRequest" key={j.id}><b>{j.registration||j.customer_name}</b><p>{j.job_type} · {j.customer_name}</p><label>Schedule<input type="date" onChange={e=>moveJob(j,e.target.value)}/></label></article>)}</section>}
      </aside>
     </div>
-   </>:view==='attention'?<section className="plannerRequestInbox"><div className="plannerSectionHead"><div><span className="premiumEyebrow">Planning exceptions</span><h2>Overdue and unscheduled jobs</h2></div><Link href="/dashboard/jobs">Job cards →</Link></div>{!summary.overdue.length&&!summary.unscheduled.length?<div className="plannerEmpty">No jobs need scheduling attention.</div>:[...summary.overdue,...summary.unscheduled].map(j=><article className="plannerRequestWide" key={j.id}><span className="workshopPlate">{j.registration||'NO REG'}</span><div><small>{j.scheduled_date?'OVERDUE · '+dateLabel(j.scheduled_date):'UNSCHEDULED'}</small><h3>{j.job_type}</h3><p>{j.customer_name} · {j.status.replaceAll('_',' ')}</p></div><label>Reschedule<input type="date" disabled={!!working} value={j.scheduled_date||''} onChange={e=>moveJob(j,e.target.value)}/></label><button disabled={!!working} onClick={()=>moveJob(j,today)}>Schedule today</button></article>)}</section>:<>
+   </>:view==='resources'?(scope?.id&&scope.role?<WorkshopResources key={scope.id+':'+selected} garageId={scope.id} role={scope.role} date={selected} jobs={jobs} onDate={date=>{const d=parseDate(date);if(d)setWeekStart(startOfWeek(d));setSelected(date)}}/>:<section className="plannerEmpty"><b>Technician planning requires the commercial database.</b><span>Your existing L.A Motors diary is unchanged. Resource planning becomes available after database verification and activation.</span></section>):view==='attention'?<section className="plannerRequestInbox"><div className="plannerSectionHead"><div><span className="premiumEyebrow">Planning exceptions</span><h2>Overdue and unscheduled jobs</h2></div><Link href="/dashboard/jobs">Job cards →</Link></div>{!summary.overdue.length&&!summary.unscheduled.length?<div className="plannerEmpty">No jobs need scheduling attention.</div>:[...summary.overdue,...summary.unscheduled].map(j=><article className="plannerRequestWide" key={j.id}><span className="workshopPlate">{j.registration||'NO REG'}</span><div><small>{j.scheduled_date?'OVERDUE · '+dateLabel(j.scheduled_date):'UNSCHEDULED'}</small><h3>{j.job_type}</h3><p>{j.customer_name} · {j.status.replaceAll('_',' ')}</p></div><label>Reschedule<input type="date" disabled={!!working} value={j.scheduled_date||''} onChange={e=>moveJob(j,e.target.value)}/></label><button disabled={!!working} onClick={()=>moveJob(j,today)}>Schedule today</button></article>)}</section>:<>
     <section className="plannerRequestInbox">
      <div className="plannerSectionHead"><div><span className="premiumEyebrow">Incoming work</span><h2>{pending.length} awaiting confirmation</h2></div><Link href="/dashboard/bookings">Full Booking Inbox →</Link></div>
      {pending.length===0?<div className="plannerEmpty"><b>All caught up.</b><span>No new booking requests are waiting.</span></div>:pending.map(b=>{const tel=phone(b.phone);return <article className="plannerRequestWide" key={b.id}><div><span className="workshopPlate">{b.registration||'NO REG'}</span></div><div><small>REQUESTED {dateLabel(b.preferred_date).toUpperCase()}</small><h3>{b.service}</h3><p>{b.customer_name}{b.vehicle?' · '+b.vehicle:''}{b.notes?' · '+b.notes:''}</p></div><label>DATE<input type="date" value={b.preferred_date} onChange={e=>updateBooking(b.id,{preferred_date:e.target.value},'Booking date updated.')}/></label><div className="plannerRequestActions"><button disabled={working==='b'+b.id} onClick={()=>updateBooking(b.id,{status:'confirmed'},'Booking confirmed.')}>Confirm</button>{tel&&<a href={'tel:'+tel}>Call</a>}<Link href="/dashboard/bookings">Open</Link></div></article>})}
