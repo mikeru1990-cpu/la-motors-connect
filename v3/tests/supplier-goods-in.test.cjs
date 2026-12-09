@@ -1,0 +1,18 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const ts=require('typescript');
+const read=p=>fs.readFileSync(path.join(__dirname,'../'+p),'utf8');
+const exp={};vm.runInNewContext(ts.transpileModule(read('lib/supplier-orders.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:exp});
+const {receivedQuantity,remainingQuantity,receiptStatus}=exp;
+const lines=[{part_id:'a',quantity:3},{part_id:'b',quantity:2}];
+const partial=[{order_id:'one',part_id:'a',quantity:1},{order_id:'two',part_id:'a',quantity:10}];
+test('receipt quantities only include the selected order and part',()=>{assert.equal(receivedQuantity(partial,'one','a'),1);assert.equal(remainingQuantity(3,1),2);assert.equal(remainingQuantity('0.30','0.10'),0.2)});
+test('order progress distinguishes partial, complete and draft',()=>{assert.equal(receiptStatus('draft',lines,[],'one'),'draft');assert.equal(receiptStatus('ordered',lines,[],'one'),'ordered');assert.equal(receiptStatus('ordered',lines,partial,'one'),'part received');assert.equal(receiptStatus('ordered',lines,[...partial,{order_id:'one',part_id:'a',quantity:2},{order_id:'one',part_id:'b',quantity:2}],'one'),'received')});
+test('excess recorded quantity requires reconciliation',()=>{assert.equal(receiptStatus('ordered',lines,[{order_id:'one',part_id:'a',quantity:4}],'one'),'reconciliation required')});
+const sql=read('supabase/supplier-goods-in.sql');
+test('goods-in scoped to same garage and requires an ordered line',()=>{assert.match(sql,/foreign key\(order_id,garage_id\)/);assert.match(sql,/foreign key\(part_id,garage_id\)/);assert.match(sql,/where id=new\.order_id and garage_id=new\.garage_id for update/);assert.match(sql,/o\.status<>'ordered'/);assert.match(sql,/received_qty\+new\.quantity>ordered_qty/);assert.match(sql,/gid is distinct from expected_garage/)});
+test('stock adjustment is only posted after receipt insertion and duplicates are blocked',()=>{assert.match(sql,/unique\(order_id,part_id,delivery_reference\)/);assert.match(sql,/supplier_receipt_post after insert/);assert.match(sql,/public\.adjust_inventory_part\(new\.part_id,new\.quantity,'receive'/);assert.match(sql,/pg_advisory_xact_lock/);assert.match(sql,/return prior\.id/);assert.match(sql,/prior\.quantity is distinct from received_quantity/)});
+test('receipt history is append-only and received orders cannot be cancelled',()=>{assert.match(sql,/revoke all on public\.supplier_goods_receipts from public,anon,authenticated/);assert.doesNotMatch(sql,/grant (update|delete|all).*supplier_goods_receipts/);assert.match(sql,/Order already has receipts/);assert.match(sql,/enable row level security/)});
