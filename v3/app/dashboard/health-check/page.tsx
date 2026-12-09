@@ -2,12 +2,13 @@
 import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {getBrowserSupabase} from '../../../lib/supabase-browser';
-import {getStaffGarages,oneGarage,roleCan} from '../../../lib/garage-os';
+import {getStaffGarages,oneGarage,roleCan,type GarageRole} from '../../../lib/garage-os';
+import RepairApprovalPanel from './repair-approval-panel';
 import {blankHealthItems,completionIssues,healthItems,healthSummary,ratingLabels,type HealthItems,type HealthKey,type HealthRating} from '../../../lib/vehicle-health';
 
 type Job={id:string;registration:string;vehicle:string;customer_name:string;job_type:string;status:string};
 type Inspection={id:string;job_id:string;items:HealthItems;recommendations:string;status:'draft'|'completed';created_at:string;updated_at:string;completed_at:string|null};
-type Scope={id:string;name:string};
+type Scope={id:string;name:string;role:GarageRole};
 const columns='id,job_id,items,recommendations,status,created_at,updated_at,completed_at';
 const ratings:HealthRating[]=['green','amber','red','not_applicable','unchecked'];
 function timestamp(v:string|null){return v?new Date(v).toLocaleString('en-GB'):'—'}
@@ -35,7 +36,7 @@ export default function VehicleHealthPage(){
    const extra=await db.from('job_cards').select(fields).eq('garage_id',garage.id).eq('id',requested).neq('status','cancelled').maybeSingle();
    if(ignore)return;if(!extra.error&&extra.data)rows.unshift(extra.data as Job);
   }
-  setScope({id:garage.id,name:garage.name});setJobs(rows);setJobId(requested&&rows.some(j=>j.id===requested)?requested:rows[0]?.id||'');
+  setScope({id:garage.id,name:garage.name,role:member.role});setJobs(rows);setJobId(requested&&rows.some(j=>j.id===requested)?requested:rows[0]?.id||'');
  }catch{if(!ignore)setError('Could not verify inspection access.')}finally{if(!ignore)setReady(true)}}void init();return()=>{ignore=true}},[db]);
  function selectRecord(next:Inspection|null){setRecord(next);setItems(next?.items||blankHealthItems());setRecommendations(next?.recommendations||'');setDirty(false)}
  useEffect(()=>{if(!db||!scope||!jobId)return;let ignore=false;setState('loading');setRecords([]);selectRecord(null);setError('');setNotice('');
@@ -75,7 +76,8 @@ export default function VehicleHealthPage(){
  <section className="vhcSummary" aria-label="Inspection results">{(['green','amber','red','unchecked','not_applicable'] as HealthRating[]).map(r=><article className={'vhcMetric '+r} key={r}><strong>{stats[r]}</strong><span>{ratingLabels[r]}</span></article>)}</section>
  <p className="vhcHint">Record actual inspection findings. This checklist is not an MOT certificate or a guarantee of roadworthiness. Explain all amber, red and not-applicable results.</p>
  <section className="checkinPanel"><div className="checkinHead"><span className="premiumEyebrow">{record?.status==='completed'?'Read-only completed inspection':'Mechanical checklist'}</span><h2>Inspection findings</h2></div>{healthItems.map(([key,label])=><fieldset className="vhcItem" key={key} disabled={locked}><legend>{label}</legend><div className="vhcRatings">{ratings.map(r=><label className={r+(items[key].rating===r?' chosen':'')} key={r}><input type="radio" name={'rating-'+key} value={r} checked={items[key].rating===r} onChange={()=>setItem(key,{rating:r})}/><span>{ratingLabels[r]}</span></label>)}</div><label>Findings / measurements<textarea maxLength={1000} value={items[key].notes} onChange={e=>setItem(key,{notes:e.target.value})} placeholder="Observations, measurements or recommended work"/></label></fieldset>)}</section>
- <section className="checkinPanel"><h2>Recommended additional work</h2><label>Workshop recommendations<textarea maxLength={4000} disabled={locked} value={recommendations} onChange={e=>{setRecommendations(e.target.value);setDirty(true)}} placeholder="Summarise recommended work and priorities"/></label><Link href={'/dashboard/check-in?job='+encodeURIComponent(jobId)}>Open existing private check-in photographs →</Link><p className="vhcHint">Recommendations are internal notes. Customer approval and inspection-specific evidence are not yet enabled.</p></section>
+ <section className="checkinPanel"><h2>Recommended additional work</h2><label>Workshop recommendations<textarea maxLength={4000} disabled={locked} value={recommendations} onChange={e=>{setRecommendations(e.target.value);setDirty(true)}} placeholder="Summarise recommended work and priorities"/></label><Link href={'/dashboard/check-in?job='+encodeURIComponent(jobId)}>Open existing private check-in photographs →</Link><p className="vhcHint">Recommendations are internal notes. Publish a separate customer-facing report after finalising. Inspection-specific evidence is not yet enabled.</p></section>
+ {record?.status==='completed'&&<RepairApprovalPanel key={record.id} garageId={scope.id} jobId={jobId} inspectionId={record.id} canIssue={['owner','manager','service_advisor'].includes(scope.role)}/>}
  {record?.status!=='completed'&&<div className="checkinSubmit"><button disabled={busy} type="button" onClick={()=>save('draft')}>{busy?'Saving…':'Save draft'}</button><button className="complete" disabled={busy} type="button" onClick={()=>save('completed')}>Finalise inspection</button></div>}
  </>}
  </div></main>;
