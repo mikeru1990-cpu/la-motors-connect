@@ -19,3 +19,18 @@ export function billingPreview(costs:CostLine[],extras:Extra[],choices:BillingCh
  if(!lines.length)errors.push('No billable lines');if(gross<=0||gross>9999999999)errors.push('Invoice total outside supported range');
  return {lines,net,vat,gross,cost,contribution:net-cost,margin:net>0?(net-cost)/net*100:null,breakdown,errors};
 }
+
+export type ReviewQuote={amount:number|string;status:string;repair_approval_id?:string|null};
+export function quoteReviewIssues(quotes:ReviewQuote[],lines:BillLine[]){
+ const original=quotes.filter(q=>!q.repair_approval_id);
+ const accepted=original.filter(q=>q.status==='accepted');
+ const issues:string[]=[];
+ if(original.some(q=>q.status==='sent'))issues.push('Resolve outstanding sent quotations before billing.');
+ if(accepted.length>1)issues.push('Multiple accepted original quotations require reconciliation.');
+ if(accepted.length===1){
+  const agreed=Math.round(Number(accepted[0].amount)*100);
+  const originalGross=lines.filter(l=>l.source.startsWith('cost:')).reduce((sum,l)=>sum+l.gross_pence,0);
+  if(!Number.isSafeInteger(agreed)||agreed!==originalGross)issues.push('Original billable work does not match the accepted quotation total.');
+ }
+ return issues;
+}
