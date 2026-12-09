@@ -2,6 +2,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {getBrowserSupabase} from '../../../lib/supabase-browser';
+import {resolveWorkspace,type Workspace} from '../../../lib/garage-os';
 
 type Booking={
  id:string;user_id:string|null;service:string;registration:string;vehicle:string;preferred_date:string;
@@ -14,16 +15,17 @@ function whatsappPhone(v:string){const p=phoneLink(v);return p.startsWith('0')?`
 
 export default function BookingInbox(){
  const supabase=useMemo(()=>getBrowserSupabase(),[]);
+ const[scope,setScope]=useState<Workspace|null>(null);
  const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[bookings,setBookings]=useState<Booking[]>([]);
  const[filter,setFilter]=useState('pending'),[working,setWorking]=useState(''),[message,setMessage]=useState('');
- useEffect(()=>{(async()=>{if(!supabase){setReady(true);return}const{data:s}=await supabase.auth.getSession();if(!s.session){setReady(true);return}const{data:isStaff}=await supabase.rpc('is_staff');setStaff(!!isStaff);if(isStaff)await load();setReady(true)})()},[supabase]);
+ useEffect(()=>{(async()=>{try{if(!supabase)return;const result=await resolveWorkspace(supabase,'workshop');if(!result.scope){setMessage(result.error?.message||'Workshop access required');return}setScope(result.scope);setStaff(true);await load(result.scope)}catch{setMessage('Unable to verify workshop access.')}finally{setReady(true)}})()},[supabase]);
 
- async function load(){if(!supabase)return;setMessage('');const{data,error}=await supabase.from('bookings').select('*').order('created_at',{ascending:false}).limit(200);if(error)setMessage(error.message);else setBookings((data||[]) as Booking[])}
+ async function load(target=scope){if(!supabase||!target)return;setMessage('');let q=supabase.from('bookings').select('*').order('created_at',{ascending:false}).limit(200);if(target.id)q=q.eq('garage_id',target.id);const{data,error}=await q;if(error){setBookings([]);setMessage(error.message)}else setBookings((data||[]) as Booking[])}
 
- async function updateBooking(id:string,changes:Partial<Booking>,note:string){if(!supabase)return;setWorking(id);const{error}=await supabase.from('bookings').update(changes).eq('id',id);setWorking('');if(error)return setMessage(error.message);setBookings(v=>v.map(b=>b.id===id?{...b,...changes}:b));setMessage(note)}
+ async function updateBooking(id:string,changes:Partial<Booking>,note:string){if(!supabase||!scope||working)return;setWorking(id);let q=supabase.from('bookings').update(changes).eq('id',id);if(scope.id)q=q.eq('garage_id',scope.id);const{data,error}=await q.select('id').maybeSingle();setWorking('');if(error||!data)return setMessage(error?.message||'Booking was not updated.');setBookings(v=>v.map(b=>b.id===id?{...b,...changes}:b));setMessage(note)}
 
  async function createJob(b:Booking){
-  if(!supabase)return;setWorking(b.id);setMessage('');
+  if(!supabase||!scope||working)return;if(scope.mode==='commercial'){setMessage('Commercial booking conversion requires the next verified transactional workflow. No records created.');return}setWorking(b.id);setMessage('');
   try{
    const existing=await supabase.from('job_cards').select('id').eq('booking_id',b.id).maybeSingle();
    if(existing.data){await supabase.from('bookings').update({status:'confirmed'}).eq('id',b.id);setMessage('This request already has a job card. Booking marked confirmed.');await load();return}
@@ -53,9 +55,9 @@ export default function BookingInbox(){
  return <main className="bookingInbox">
   <header className="workshopJobsTop">
    <div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Customer Requests</span><h1>Booking Inbox</h1><p>Review new requests, contact the customer and turn approved work into a job card.</p></div>
-   <div><Link href="/dashboard/schedule">Diary</Link><Link href="/dashboard/jobs">Jobs</Link><button onClick={load}>↻ Refresh</button></div>
+   <div><Link href="/dashboard/schedule">Diary</Link><Link href="/dashboard/jobs">Jobs</Link><button onClick={()=>load()}>↻ Refresh</button></div>
   </header>
-  {message&&<div className="workshopNotice">{message}</div>}
+  {message&&<div className="workshopNotice">{message}</div>}{scope?.mode==='commercial'&&<p className="workshopNotice">Commercial job conversion is temporarily disabled until the atomic booking-to-job workflow is verified. Existing requests remain available.</p>}
   <section className="bookingInboxTabs">
    <button className={filter==='pending'?'active':''} onClick={()=>setFilter('pending')}><b>{counts.pending}</b><span>New</span></button>
    <button className={filter==='confirmed'?'active':''} onClick={()=>setFilter('confirmed')}><b>{counts.confirmed}</b><span>Confirmed</span></button>
@@ -65,7 +67,7 @@ export default function BookingInbox(){
   <section className="bookingInboxList">
    {shown.length===0?<div className="workshopEmpty">No booking requests in this view.</div>:shown.map(b=>{
     const tel=phoneLink(b.phone),wp=whatsappPhone(b.phone);
-    const msg=`Hi ${b.customer_name}, it's Liam from L.A Motors regarding your ${b.service} request for ${b.registration}. Your preferred date is ${niceDate(b.preferred_date)}.`;
+    const msg=`Hi ${b.customer_name}, it's the team at ${scope?.garage?.name||'L.A Motors'} regarding your ${b.service} request for ${b.registration}. Your preferred date is ${niceDate(b.preferred_date)}.`;
     return <article className={`bookingInboxCard booking-${b.status}`} key={b.id}>
      <div className="bookingInboxMain">
       <div className="bookingInboxVehicle"><span className="workshopPlate">{b.registration||'NO REG'}</span><div><span className={`statusTag ${b.status}`}>{b.status.replaceAll('_',' ')}</span><h2>{b.service}</h2><p>{b.vehicle||'Vehicle details not supplied'}</p></div></div>
@@ -74,7 +76,7 @@ export default function BookingInbox(){
      </div>
      {b.notes&&<div className="bookingInboxNotes"><small>CUSTOMER NOTES</small><p>{b.notes}</p></div>}
      <div className="bookingInboxActions">
-      {b.status==='pending'&&<button className="bookingConfirm" disabled={working===b.id} onClick={()=>createJob(b)}>{working===b.id?'Creating…':'Confirm + Create Job'}</button>}
+      {b.status==='pending'&&<button className="bookingConfirm" disabled={!!working||scope?.mode==='commercial'} onClick={()=>createJob(b)}>{scope?.mode==='commercial'?'Conversion pending activation':working===b.id?'Creating…':'Confirm + Create Job'}</button>}
       {b.status==='pending'&&<button className="bookingCancel" disabled={working===b.id} onClick={()=>updateBooking(b.id,{status:'cancelled'},'Booking request cancelled.')}>Decline / Cancel</button>}
       {b.status==='cancelled'&&<button disabled={working===b.id} onClick={()=>updateBooking(b.id,{status:'pending'},'Booking moved back to new requests.')}>Reopen Request</button>}
       {b.status==='confirmed'&&<Link href="/dashboard/jobs">Open Job Cards →</Link>}
