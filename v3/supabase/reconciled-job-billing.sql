@@ -89,6 +89,9 @@ begin
  end if;
  lines:=private.reconciled_job_lines(gid,target_job,cost_choices,extra_choices);
  if lines is distinct from reviewed_lines then raise exception 'Billing data changed; refresh and review again'; end if;
+ if exists(select 1 from public.quotes q where q.garage_id=gid and q.job_id=target_job and q.repair_approval_id is null and q.status='sent') then raise exception 'Resolve outstanding quotations before billing'; end if;
+ if (select count(*) from public.quotes q where q.garage_id=gid and q.job_id=target_job and q.repair_approval_id is null and q.status='accepted')>1 then raise exception 'Multiple accepted quotations require reconciliation'; end if;
+ if exists(select 1 from public.quotes q where q.garage_id=gid and q.job_id=target_job and q.repair_approval_id is null and q.status='accepted' and q.amount*100<>(select coalesce(sum((x->>'gross_pence')::bigint),0) from jsonb_array_elements(lines) x where x->>'source' like 'cost:%')) then raise exception 'Original billable work differs from accepted quote'; end if;
  select sum((x->>'net_pence')::bigint),sum((x->>'vat_pence')::bigint) into n,v from jsonb_array_elements(lines) x;
  if n+v<=0 or n+v>9999999999 then raise exception 'Invoice amount outside supported range'; end if;
  insert into public.invoices(garage_id,job_id,user_id,customer_id,vehicle_id,customer_name,phone,registration,vehicle,description,amount,status,due_date,billing_lines,billing_net_pence,billing_vat_pence)
