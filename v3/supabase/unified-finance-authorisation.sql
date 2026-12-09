@@ -51,7 +51,7 @@ revoke all on function public.accept_my_quote(uuid) from public,anon,authenticat
 -- draft/sent quotes but cannot impersonate a customer. Keep historical accepted rows.
 create or replace function private.guard_commercial_quote()
 returns trigger language plpgsql security invoker set search_path=''
-as $
+as $$
 declare j public.job_cards%rowtype;
 begin
  if tg_op='INSERT' then
