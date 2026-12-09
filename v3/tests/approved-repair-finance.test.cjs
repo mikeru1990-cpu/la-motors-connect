@@ -1,0 +1,17 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const ts=require('typescript');
+const exportsObject={};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../lib/approved-repair-finance.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:exportsObject});
+const {approvedLines,grossTotal,quoteReviewState}=exportsObject;
+const lines=[{description:'Brake repair',amount_pence:19999},{description:'Tyre',amount_pence:8000},{description:'Inspection',amount_pence:0}];
+test('only approved lines appear in original order and at exact gross prices',()=>{const selected=approvedLines(lines,['approve','decline','approve']);assert.equal(selected.length,2);assert.equal(selected[0].description,'Brake repair');assert.equal(selected[1].description,'Inspection');assert.equal(grossTotal(selected),19999)});
+test('no decisions, incomplete decisions and all declined generate no lines',()=>{for(const choices of [null,[],['approve'],['decline','decline','decline']])assert.equal(approvedLines(lines,choices).length,0)});
+test('review queue distinguishes prepared, blocked, and ready work',()=>{assert.equal(quoteReviewState('q',lines,true),'prepared');assert.equal(quoteReviewState(null,[],false),'no approved work');assert.equal(quoteReviewState(null,lines,true),'reconciliation required');assert.equal(quoteReviewState(null,lines,false),'ready to prepare')});
+const sql=fs.readFileSync(path.join(__dirname,'../supabase/approved-repair-quotations.sql'),'utf8');
+test('approval snapshot derives financial terms from authoritative source',()=>{assert.match(sql,/where a\.decisions->>\(x\.ord::integer-1\)='approve'/);assert.match(sql,/new\.amount:=amount_pence::numeric\/100/);assert.match(sql,/new\.approved_repair_lines:=selected_lines/);assert.match(sql,/j\.user_id is distinct from a\.recipient_id/)});
+test('conversion is idempotent and database constraints backstop repeated requests',()=>{assert.match(sql,/create unique index quotes_repair_approval_uidx/);assert.match(sql,/pg_advisory_xact_lock/);assert.match(sql,/if found then return result_id/);assert.match(sql,/security invoker/);assert.match(sql,/revoke all on function public\.prepare_approved_repair_quote\(uuid\) from public,anon/)});
+test('source-linked draft cannot be edited, deleted or accepted by the legacy billing workflow',()=>{assert.match(sql,/Authorised quotation terms are immutable/);assert.match(sql,/Keep the approval-linked quotation for audit/);assert.match(sql,/new\.status not in \('draft','expired'\)/);assert.match(sql,/Existing invoice for this job/);assert.doesNotMatch(sql,/insert into public\.invoices/)});
