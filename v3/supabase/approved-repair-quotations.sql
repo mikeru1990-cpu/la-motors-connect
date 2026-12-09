@@ -42,6 +42,9 @@ begin
  if not found or a.withdraw_requested or a.decisions is null then raise exception 'Completed customer authorisation required'; end if;
  select * into j from public.job_cards where id=a.job_id and garage_id=a.garage_id;
  if not found or j.user_id is distinct from a.recipient_id or j.status='cancelled' then raise exception 'Customer or job no longer matches authorisation'; end if;
+ if exists(select 1 from public.invoices i where i.garage_id=a.garage_id and i.job_id=a.job_id and i.status<>'void') then
+  raise exception 'Existing invoice for this job: reconcile before preparing additional work';
+ end if;
  -- Ordered snapshot includes only explicitly approved lines; never recalculate or add VAT to the agreed gross price.
  select jsonb_agg(x.line order by x.ord),sum((x.line->>'amount_pence')::bigint)
  into selected_lines,amount_pence
