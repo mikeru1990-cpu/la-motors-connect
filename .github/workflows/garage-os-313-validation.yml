@@ -19,3 +19,8 @@ jobs:
       - run: npm install --ignore-scripts
       - run: node --test tests/*.test.cjs
       - run: npx tsc --noEmit
+      - name: Production Next.js build without production credentials
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ''
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ''
