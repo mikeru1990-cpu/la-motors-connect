@@ -65,20 +65,20 @@ export default function Reminders(){
    if(j.status==='ready')list.push({id:`ready-${j.id}`,kind:'Ready',name:j.customer_name,phone:j.phone,registration:reg,vehicle:j.vehicle||'vehicle',priority:0,reason:'Ready to collect',message:`Hi ${j.customer_name}, your ${reg} is ready to collect from ${garageName}. Please get in touch if you need anything before collection. Thanks, ${garageName}.`});
    if(j.status==='completed'&&latestServiceIds.has(j.id)&&!explicitService.has(reg)){
     const base=j.scheduled_date||dateOnly(j.created_at),next=addYear(base),d=daysUntil(next);
-    if(d<=windowDays&&d>=-45)list.push({id:`anniversary-${j.id}`,kind:'Anniversary',name:j.customer_name,phone:j.phone,registration:reg,vehicle:j.vehicle||'vehicle',date:next,days:d,priority:urgency(d)+1,reason:d<0?`Service anniversary passed ${Math.abs(d)} days ago`:`12-month service anniversary in ${d} days`,message:`Hi ${j.customer_name}, it's the team at ${garageName}. It's coming up to around 12 months since we last serviced ${reg}. If you would like us to get it booked in for a check or service, just reply or give me a call. Thanks, ${garageName}.`});
+    if(d<=windowDays&&d>=-45)list.push({id:`anniversary-${j.id}`,kind:'Anniversary',name:j.customer_name,phone:j.phone,registration:reg,vehicle:j.vehicle||'vehicle',date:next,days:d,priority:urgency(d)+1,reason:d<0?`Service anniversary passed ${Math.abs(d)} days ago`:`12-month service anniversary in ${d} days`,message:`Hi ${j.customer_name}, it's the team at ${garageName}. It's coming up to around 12 months since we last serviced ${reg}. If you would like us to get it booked in for a check or service, just reply or give us a call. Thanks, ${garageName}.`});
    }
   }
 
   for(const inv of invoices){const remaining=invoiceBalance(inv,paymentDateKey()).outstanding/100;if(remaining<=0)continue;
    const d=inv.due_date?daysUntil(inv.due_date):undefined;
-   if(d===undefined||d<=windowDays)list.push({id:`invoice-${inv.id}`,kind:'Invoice',name:inv.customer_name,phone:inv.phone,registration:inregistrationKey(v.registration),vehicle:inv.vehicle||'vehicle',date:inv.due_date||undefined,days:d,amount:remaining,priority:d!==undefined&&d<0?0:2,reason:d!==undefined?dateLabel(d,inv.due_date||undefined):'Unpaid invoice',message:`Hi ${inv.customer_name}, it's the team at ${garageName} regarding ${inv.registration}. Just a quick reminder that the outstanding invoice is ${money(remaining)}${inv.due_date?' and is due '+inv.due_date:''}. If you need anything from me, please get in touch. Thanks, ${garageName}.`});
+   if(d===undefined||d<=windowDays)list.push({id:`invoice-${inv.id}`,kind:'Invoice',name:inv.customer_name,phone:inv.phone,registration:registrationKey(inv.registration),vehicle:inv.vehicle||'vehicle',date:inv.due_date||undefined,days:d,amount:remaining,priority:d!==undefined&&d<0?0:2,reason:d!==undefined?dateLabel(d,inv.due_date||undefined):'Unpaid invoice',message:`Hi ${inv.customer_name}, it's the team at ${garageName} regarding ${inv.registration}. Just a quick reminder that the outstanding invoice is ${money(remaining)}${inv.due_date?' and is due '+inv.due_date:''}. If you need anything from me, please get in touch. Thanks, ${garageName}.`});
   }
 
   const now=Date.now();
   for(const b of bookings){
    if(b.service==='Vehicle Viewing'||b.service==='Vehicle Sourcing'||b.service==='Part Exchange Valuation'||/part exchange|part-exchange|px\\b/i.test((b as any).notes||''))continue;
    const age=Math.floor((now-new Date(b.created_at).getTime())/DAY);
-   if(age>=1)list.push({id:`booking-${b.id}`,kind:'Booking',name:b.customer_name,phone:b.phone,registration:b.registration.trim().toUpperCase(),vehicle:b.vehicle||'vehicle',date:b.preferred_date,priority:age>=3?0:1,reason:`Waiting ${age} day${age===1?'':'s'} for review`,message:`Hi ${b.customer_name}, it's the team at ${garageName}. I'm following up on your ${b.service} request for ${b.registration}. I'll confirm a suitable date with you as soon as possible. Thanks, ${garageName}.`});
+   if(age>=1)list.push({id:`booking-${b.id}`,kind:'Booking',name:b.customer_name,phone:b.phone,registration:b.registration.trim().toUpperCase(),vehicle:b.vehicle||'vehicle',date:b.preferred_date,priority:age>=3?0:1,reason:`Waiting ${age} day${age===1?'':'s'} for review`,message:`Hi ${b.customer_name}, it's the team at ${garageName}. I'm following up on your ${b.service==='MOT Interest'?'MOT':b.service} request for ${b.registration}. I'll confirm a suitable date with you as soon as possible. Thanks, ${garageName}.`});
   }
 
   return list.sort((a,b)=>a.priority-b.priority||(a.days??999)-(b.days??999)||a.name.localeCompare(b.name));
