@@ -49,7 +49,7 @@ export default function Costing(){
  if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff sign-in required</h1><p>Internal job costs are private business information.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
 
  return <main className="costingPage">
-  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Workshop Profitability</span><h1>Job Costing</h1><p>Track parts, labour and other internal costs against the amount charged to the customer.</p></div><div><Link href="/dashboard/jobs">Job Cards</Link><Link href="/dashboard/parts">Parts Stock</Link><Link href="/dashboard/performance">Performance</Link><button onClick={load}>↻ Refresh</button></div></header>
+  <header className="workshopJobsTop"><div><Link href="/dashboard">← Today</Link><span className="premiumEyebrow">Workshop Profitability</span><h1>Job Costing</h1><p>Track parts, labour and other internal costs against the amount charged to the customer.</p></div><div><Link href="/dashboard/jobs">Job Cards</Link><Link href="/dashboard/parts">Parts Stock</Link><Link href="/dashboard/performance">Performance</Link><Link href={"/dashboard/finance/job-billing"+(selected?"?job="+encodeURIComponent(selected):"")}>Billing Review</Link><button onClick={load}>↻ Refresh</button></div></header>
   <div className="costingShell">
    {message&&<div className="workshopNotice">{message}</div>}
    {!available&&<section className="costingActivation"><b>Costing activation needed</b><span>The app code is ready, but the staff-only costing table has not been activated in Supabase yet.</span><code>v3/supabase/job-costing.sql</code></section>}
