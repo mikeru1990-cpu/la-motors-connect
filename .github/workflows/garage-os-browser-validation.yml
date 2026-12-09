@@ -1,0 +1,37 @@
+name: Garage OS 329 browser smoke
+on:
+  push:
+    branches: [garage-os-313-tenant-safety]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: v3
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: npm install --no-save --ignore-scripts playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Start local app and run browser smoke tests
+        run: |
+          npm run start -- --hostname 127.0.0.1 > /tmp/garage-os-browser.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; tail -n 100 /tmp/garage-os-browser.log' EXIT
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          node tests/browser/public-smoke.cjs
