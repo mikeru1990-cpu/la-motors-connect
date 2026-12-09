@@ -1,0 +1,31 @@
+name: Garage OS 329 database integration
+on:
+  push:
+    branches: [garage-os-313-tenant-safety]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: garage_os_ci_only
+          POSTGRES_DB: garage_os_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d garage_os_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check PostgreSQL client
+        run: psql --version
+      - name: Execute schema and synthetic workflow checks
+        run: bash v3/tests/database/run-ci.sh
