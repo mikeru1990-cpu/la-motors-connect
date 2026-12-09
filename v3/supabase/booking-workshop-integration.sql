@@ -29,7 +29,7 @@ begin
  or not coalesce(private.has_garage_permission(gid,'customers'),false) then raise exception 'Active workshop and customer permission required'; end if;
  select * into b from public.bookings where id=target_booking and garage_id=gid for update;
  if not found then raise exception 'Booking unavailable in this garage'; end if;
- if b.service in ('Vehicle Viewing','Vehicle Sourcing','Part Exchange Valuation') then raise exception 'Sales enquiries cannot be converted to workshop jobs'; end if;
+ if b.service in ('Vehicle Viewing','Vehicle Sourcing','Part Exchange Valuation') or coalesce(b.notes,'') ~* '(part exchange|part-exchange|px\y)' then raise exception 'Sales enquiries cannot be converted to workshop jobs'; end if;
  select * into j from public.job_cards where booking_id=b.id and garage_id=gid;
  if found then
   if j.user_id is distinct from b.user_id then raise exception 'Existing job ownership requires review'; end if;
