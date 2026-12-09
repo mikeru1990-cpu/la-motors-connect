@@ -1,7 +1,10 @@
 -- Garage OS commercial foundation
 -- Converts L.A Motors into tenant #1 while preparing the same platform for multiple garages.
--- This file is intentionally idempotent and can be reviewed/run once in Supabase SQL Editor.
--- Existing L.A Motors routes continue to work because their garage_id defaults to the seeded tenant.
+-- Build 314 review candidate. Initial activation only; not a general repair migration.
+-- Do not execute until production schema, backup, staff roles and policies have been reviewed.
+-- Existing L.A Motors routes retain their original default tenant.
+
+begin;
 
 create schema if not exists private;
 revoke all on schema private from public;
@@ -75,61 +78,18 @@ values (
   '#07111A',
   '#159FFF'
 )
-on conflict (slug) do update set
-  name=excluded.name,
-  legal_name=excluded.legal_name,
-  tagline=excluded.tagline,
-  phone=excluded.phone,
-  address_line_1=excluded.address_line_1,
-  town=excluded.town,
-  postcode=excluded.postcode,
-  updated_at=now();
+on conflict (slug) do nothing;
 
-create table if not exists public.garage_services (
-  id uuid primary key default gen_random_uuid(),
-  garage_id uuid not null references public.garages(id) on delete cascade,
-  code text not null,
-  name text not null,
-  hint text not null default '',
-  price_label text not null default 'Quote',
-  active boolean not null default true,
-  sort_order integer not null default 100,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique(garage_id,name)
-);
-
-create index if not exists garage_services_garage_id_idx
-on public.garage_services(garage_id);
-
-insert into public.garage_services(garage_id,code,name,hint,price_label,active,sort_order)
-values
- ('10000000-0000-0000-0000-000000000001','KEY','Car Keys','Replacement, spare or lost key','From £69',true,10),
- ('10000000-0000-0000-0000-000000000001','A/C','Air-Con','Professional air-conditioning re-gas','From £50',true,20),
- ('10000000-0000-0000-0000-000000000001','DIA','Diagnostics','Warning lights, electrical faults or fault finding','Quote',true,30),
- ('10000000-0000-0000-0000-000000000001','SRV','Servicing & Repairs','Maintenance, servicing or mechanical repair','Quote',true,40),
- ('10000000-0000-0000-0000-000000000001','MOT','MOT Interest','Register for future MOT bookings','Coming soon',true,50)
-on conflict(garage_id,name) do update set
- code=excluded.code,
- hint=excluded.hint,
- price_label=excluded.price_label,
- sort_order=excluded.sort_order;
-
-alter table public.garage_services enable row level security;
-
-drop policy if exists "public read active garage services" on public.garage_services;
-create policy "public read active garage services"
-on public.garage_services for select
-to anon,authenticated
-using (
-  active=true
-  and exists (
-    select 1 from public.garages g
-    where g.id=garage_id
-      and g.status='active'
-      and g.public_booking=true
-  )
-);
+-- Never use the single-tenant bootstrap to backfill a commercial multi-tenant database.
+do $
+begin
+  if exists (select 1 from public.garages where slug <> 'la-motors-stroud') then
+    raise exception 'Existing multi-tenant database: use a reviewed incremental migration instead';
+  end if;
+  if not exists (select 1 from public.garages where slug='la-motors-stroud' and id='10000000-0000-0000-0000-000000000001'::uuid) then
+    raise exception 'Existing L.A Motors tenant ID differs from the bootstrap ID; reconcile before activation';
+  end if;
+end $;
 
 create table if not exists public.garage_memberships (
   id uuid primary key default gen_random_uuid(),
@@ -183,7 +143,11 @@ create index if not exists garage_invites_garage_id_idx on public.garage_invites
 create index if not exists garage_invites_email_idx on public.garage_invites(lower(email));
 create index if not exists garage_invites_token_idx on public.garage_invites(token);
 
-create table if not exists public.garage_services (
+-- Seed only a newly created catalogue. Never repopulate a deliberately empty or customised catalogue.
+do $$
+begin
+  if to_regclass('public.garage_services') is null then
+    create table if not exists public.garage_services (
   id uuid primary key default gen_random_uuid(),
   garage_id uuid not null references public.garages(id) on delete cascade,
   code text not null,
@@ -201,11 +165,7 @@ create table if not exists public.garage_services (
   updated_at timestamptz not null default now(),
   unique (garage_id,code)
 );
-
-create index if not exists garage_services_garage_id_idx on public.garage_services(garage_id);
-create index if not exists garage_services_booking_value_idx on public.garage_services(garage_id,booking_value);
-
-insert into public.garage_services
+    insert into public.garage_services
   (garage_id,code,name,booking_value,description,price_label,secondary_label,cta_label,enabled,online_booking,featured,sort_order)
 values
   ('10000000-0000-0000-0000-000000000001','KEY','Car Keys','Car Keys','Replacement, spare and lost keys with cutting, coding and immobiliser programming.','From £69','Blade £69 · Remote £99','Book Car Keys',true,true,true,10),
@@ -214,14 +174,22 @@ values
   ('10000000-0000-0000-0000-000000000001','SRV','Servicing','Servicing & Repairs','Routine maintenance and servicing matched to the vehicle and its actual requirements.','Quote','Interim · full · maintenance','Book a Service',true,true,false,40),
   ('10000000-0000-0000-0000-000000000001','REP','Repairs','Servicing & Repairs','Mechanical repairs with clear advice before work begins and pricing based on the job.','Quote','Brakes · suspension · batteries','Book a Repair',true,true,false,50),
   ('10000000-0000-0000-0000-000000000001','MOT','MOT','MOT Interest','MOT testing is planned. Leave your details and the garage can contact you when bookings open.','Coming soon','Register interest now','Register Interest',true,true,false,60)
-on conflict (garage_id,code) do update set
-  name=excluded.name,
-  booking_value=excluded.booking_value,
-  description=excluded.description,
-  price_label=excluded.price_label,
-  secondary_label=excluded.secondary_label,
-  cta_label=excluded.cta_label,
-  sort_order=excluded.sort_order;
+on conflict (garage_id,code) do nothing;
+  elsif exists (
+    select 1 from unnest(array['booking_value','description','secondary_label','cta_label','enabled','online_booking','featured']) as required(column_name)
+    where not exists (
+      select 1 from information_schema.columns c
+      where c.table_schema='public' and c.table_name='garage_services' and c.column_name=required.column_name
+    )
+  ) then
+    raise exception 'Legacy or partial garage_services schema: reconcile existing catalogue before activation';
+  end if;
+end $$;
+
+alter table public.garage_services enable row level security;
+drop policy if exists "public read active garage services" on public.garage_services;
+create index if not exists garage_services_garage_id_idx on public.garage_services(garage_id);
+create index if not exists garage_services_booking_value_idx on public.garage_services(garage_id,booking_value);
 
 -- Preserve existing staff as owners of tenant #1 so no current staff login loses access.
 do $$
@@ -478,21 +446,22 @@ grant execute on function public.set_active_garage(uuid) to authenticated;
 
 create or replace function public.default_garage_id()
 returns uuid
-language sql
+language plpgsql
 stable
 security invoker
-set search_path=public
-as $$
-  select coalesce(
-    private.active_garage_id(),
-    (
-      select g.id
-      from public.garages g
-      where g.slug='la-motors-stroud'
-      limit 1
-    )
-  );
-$$;
+set search_path=''
+as $
+declare
+  selected_garage uuid;
+begin
+  -- Anonymous bookings must not invoke authenticated-only private helpers.
+  if current_user <> 'anon' and (select auth.uid()) is not null then
+    selected_garage := private.active_garage_id();
+  end if;
+  if selected_garage is not null then return selected_garage; end if;
+  return (select g.id from public.garages g where g.slug='la-motors-stroud' limit 1);
+end;
+$;
 
 grant execute on function public.default_garage_id() to anon,authenticated;
 
@@ -530,24 +499,24 @@ alter table if exists public.job_cost_items add column if not exists garage_id u
 alter table if exists public.inventory_parts add column if not exists garage_id uuid references public.garages(id);
 alter table if exists public.inventory_movements add column if not exists garage_id uuid references public.garages(id);
 
-update public.bookings set garage_id=public.default_garage_id() where garage_id is null;
-update public.customers set garage_id=public.default_garage_id() where garage_id is null;
-update public.vehicles set garage_id=public.default_garage_id() where garage_id is null;
-update public.stock_vehicles set garage_id=public.default_garage_id() where garage_id is null;
-update public.job_cards set garage_id=public.default_garage_id() where garage_id is null;
-update public.quotes set garage_id=public.default_garage_id() where garage_id is null;
-update public.invoices set garage_id=public.default_garage_id() where garage_id is null;
+update public.bookings set garage_id=(select id from public.garages where slug='la-motors-stroud') where garage_id is null;
+update public.customers set garage_id=(select id from public.garages where slug='la-motors-stroud') where garage_id is null;
+update public.vehicles set garage_id=(select id from public.garages where slug='la-motors-stroud') where garage_id is null;
+update public.stock_vehicles set garage_id=(select id from public.garages where slug='la-motors-stroud') where garage_id is null;
+update public.job_cards set garage_id=(select id from public.garages where slug='la-motors-stroud') where garage_id is null;
+update public.quotes set garage_id=(select id from public.garages where slug='la-motors-stroud') where garage_id is null;
+update public.invoices set garage_id=(select id from public.garages where slug='la-motors-stroud') where garage_id is null;
 
 do $$
 begin
   if to_regclass('public.job_cost_items') is not null then
-    execute 'update public.job_cost_items set garage_id=public.default_garage_id() where garage_id is null';
+    execute 'update public.job_cost_items set garage_id=(select id from public.garages where slug=''la-motors-stroud'') where garage_id is null';
   end if;
   if to_regclass('public.inventory_parts') is not null then
-    execute 'update public.inventory_parts set garage_id=public.default_garage_id() where garage_id is null';
+    execute 'update public.inventory_parts set garage_id=(select id from public.garages where slug=''la-motors-stroud'') where garage_id is null';
   end if;
   if to_regclass('public.inventory_movements') is not null then
-    execute 'update public.inventory_movements set garage_id=public.default_garage_id() where garage_id is null';
+    execute 'update public.inventory_movements set garage_id=(select id from public.garages where slug=''la-motors-stroud'') where garage_id is null';
   end if;
 end $$;
 
@@ -1076,8 +1045,8 @@ with check (
   and exists (
     select 1
     from public.garage_invites i
-    where i.garage_id=garage_id
-      and i.role=role
+    where i.garage_id=garage_memberships.garage_id
+      and i.role=garage_memberships.role
       and i.status='pending'
       and i.expires_at>now()
       and lower(i.email)=lower((select auth.jwt()->>'email'))
@@ -1229,7 +1198,14 @@ with check (
     where g.id=garage_id
       and g.status='active'
       and (
-        (service in ('Car Keys','Air-Con','Diagnostics','Servicing & Repairs','MOT Interest') and g.public_booking=true)
+        (bookings.service not in ('Vehicle Viewing','Vehicle Sourcing','Part Exchange Valuation')
+          and g.public_booking=true
+          and exists (
+            select 1 from public.garage_services s
+            where s.garage_id=bookings.garage_id
+              and s.booking_value=bookings.service
+              and s.enabled=true and s.online_booking=true
+          ))
         or (service='Vehicle Viewing' and g.public_showroom=true)
         or (service='Vehicle Sourcing' and g.vehicle_sourcing=true)
         or (service='Part Exchange Valuation' and g.part_exchange=true)
@@ -1636,3 +1612,5 @@ for each row execute function public.set_updated_at();
 -- select garage_id,user_id,role,active from public.garage_memberships;
 -- select count(*) from public.bookings where garage_id is null; -- must be 0
 -- select count(*) from public.stock_vehicles where garage_id is null; -- must be 0
+
+commit;
