@@ -1,0 +1,17 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const ts=require('typescript');
+const exp={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../lib/supplier-orders.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:exp});
+const {lowStock,recommendedOrder,orderQuantity,supplierLabel,orderText}=exp;
+const p={quantity:2,reorder_level:5,supplier:' Test supplier '};
+test('low stock queue suggests quantity above reorder point',()=>{assert.equal(lowStock(p),true);assert.equal(recommendedOrder(p),4);assert.equal(recommendedOrder({...p,quantity:5}),1);assert.equal(recommendedOrder({...p,quantity:6}),0)});
+test('quantity accepts positive decimal stock units and rejects invalid entries',()=>{assert.equal(orderQuantity('1.25'),1.25);for(const x of ['0','-1','1.001','1e2',''])assert.throws(()=>orderQuantity(x))});
+test('supplier label trims names and order text uses supplied garage identity',()=>{assert.equal(supplierLabel(p),'Test supplier');assert.equal(supplierLabel({...p,supplier:null}),'');const s=orderText({name:'Garage Two',address:'Example Street',phone:'01234'},'Supplier','PO-1',[{name:'Pads',reference:'P1',quantity:2}]);assert.match(s,/Garage Two/);assert.match(s,/2 × Pads/);assert.doesNotMatch(s,/L\.A Motors/)});
+const sql=fs.readFileSync(path.join(__dirname,'../supabase/supplier-purchasing.sql'),'utf8');
+test('stock movement locks tenant part and validates active same-garage job',()=>{assert.match(sql,/where id=target_part_id and garage_id=gid and active for update/);assert.match(sql,/j\.id=target_job_id and j\.garage_id=gid/);assert.match(sql,/new_quantity<0/);assert.match(sql,/foreign key\(job_id,garage_id\) references public\.job_cards\(id,garage_id\)/)});
+test('stock receipt and job usage have correct directions and explicit tenant writes',()=>{assert.match(sql,/movement_kind='receive' and quantity_change<=0/);assert.match(sql,/quantity_change>=0 or target_job_id is null/);assert.match(sql,/insert into public\.inventory_movements\(garage_id/);assert.match(sql,/insert into public\.job_cost_items\(garage_id/)});
+test('purchase order snapshots derive costs from matching active stock and reject duplicate lines',()=>{assert.match(sql,/garage_id=new\.garage_id and active/);assert.match(sql,/p\.id=any\(seen\)/);assert.match(sql,/qty\*p\.unit_cost\*100/);assert.match(sql,/new\.created_by:=auth\.uid\(\)/)});
+test('order access is tenant scoped and update only allows status changes',()=>{assert.match(sql,/enable row level security/);assert.match(sql,/grant update\(status\) on public\.supplier_purchase_orders/);assert.match(sql,/garage_id=private\.active_garage_id\(\) and private\.has_garage_permission\(garage_id,'purchasing'\)/);assert.doesNotMatch(sql,/grant .* to anon/)});
