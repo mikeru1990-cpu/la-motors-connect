@@ -8,5 +8,5 @@ export function cashEvents(invoices:ReportInvoice[],payments:ReportPayment[]){
 export function outstandingTotal(invoices:ReportInvoice[],today:string){return invoices.reduce((n,i)=>n+invoiceBalance(i,today).outstanding,0)}
 export function registrationKey(reg:string){return reg.toUpperCase().replace(/[^A-Z0-9]/g,'')}
 export function latestServiceJobs<T extends {registration:string;job_type:string;status:string;scheduled_date:string|null;created_at:string}>(jobs:T[]){
- const map=new Map<string,T>();for(const j of jobs){if(j.status!=='completed'||!/service/i.test(j.job_type))continue;const k=registrationKey(j.registration),old=map.get(k);if(!old||(j.scheduled_date||j.created_at)>(old.scheduled_date||old.created_at))map.set(k,j)}return [...map.values()];
+ const map=new Map<string,T>();for(const j of jobs){if(j.status!=='completed'||!/servic(?:e|ing)/i.test(j.job_type))continue;const k=registrationKey(j.registration),old=map.get(k);if(!old||(j.scheduled_date||j.created_at)>(old.scheduled_date||old.created_at))map.set(k,j)}return [...map.values()];
 }
