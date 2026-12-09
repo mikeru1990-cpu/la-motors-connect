@@ -1,4 +1,4 @@
-import type {SupabaseClient} from '@supabase/supabase-js';
+import type {SupabaseClient,PostgrestError} from '@supabase/supabase-js';
 
 export const DEFAULT_GARAGE_SLUG='la-motors-stroud';
 
@@ -54,9 +54,12 @@ export async function getPublicGarage(supabase:SupabaseClient<any,any,any>,slug=
 }
 
 export async function getStaffGarages(supabase:SupabaseClient<any,any,any>){
+ const auth=await supabase.auth.getUser();
+ if(auth.error||!auth.data.user)return {memberships:[] as GarageMembership[],error:workspaceError('Staff sign-in required','WORKSPACE_AUTH')};
  const{data,error}=await supabase
   .from('garage_memberships')
   .select('garage_id,role,active,garages(*)')
+  .eq('user_id',auth.data.user.id)
   .eq('active',true)
   .order('created_at',{ascending:true});
  if(error)return {memberships:[] as GarageMembership[],error};
@@ -112,21 +115,48 @@ export function storeGarageId(id:string){
  else window.localStorage.removeItem(ACTIVE_GARAGE_KEY);
 }
 
+function workspaceError(message:string,code:string):PostgrestError{return {message,code,details:'',hint:''} as PostgrestError}
+export function usableGarage(g:GarageProfile|null){return !!g&&['active','trial'].includes(g.status)}
+export function missingWorkspaceTable(code?:string){return code==='42P01'||code==='PGRST205'}
 export async function getActiveStaffGarage(supabase:SupabaseClient<any,any,any>){
  const{memberships,error}=await getStaffGarages(supabase);
- if(error)return {garage:null as GarageProfile|null,membership:null as GarageMembership|null,memberships,error};
- let active='';
+ const empty={garage:null as GarageProfile|null,membership:null as GarageMembership|null,memberships};
+ if(error)return {...empty,error};
+ if(!memberships.length){storeGarageId('');return {...empty,error:null}}
  const rpc=await supabase.rpc('active_garage_id');
- if(!rpc.error&&rpc.data)active=String(rpc.data);
- if(!active)active=getStoredGarageId();
- const membership=memberships.find(m=>m.garage_id===active)||memberships[0]||null;
- if(membership)storeGarageId(membership.garage_id);
- return {garage:membership?oneGarage(membership.garages):null,membership,memberships,error:null};
+ if(rpc.error){storeGarageId('');return {...empty,error:rpc.error}}
+ const membership=memberships.find(m=>m.active&&m.garage_id===rpc.data)||null;
+ const garage=oneGarage(membership?.garages);
+ if(!membership||!garage||garage.id!==membership.garage_id||!usableGarage(garage)){
+  storeGarageId('');return {...empty,error:workspaceError('Active garage could not be verified or is unavailable.','WORKSPACE_INVALID')}
+ }
+ storeGarageId(membership.garage_id);
+ return {garage,membership,memberships,error:null};
 }
 
+export type Workspace={mode:'commercial';id:string;garage:GarageProfile;role:GarageRole}|{mode:'legacy';id:null;garage:null;role:'owner'};
+export function workspaceCan(scope:Workspace|null,permission:GaragePermission){return !!scope&&roleCan(scope.role,permission)}
+export async function resolveWorkspace(supabase:SupabaseClient<any,any,any>,permission:GaragePermission='dashboard'){
+ const base=await getActiveStaffGarage(supabase);
+ if(!base.error){
+  if(!base.garage||!base.membership||!roleCan(base.membership.role,permission))return {scope:null as Workspace|null,error:workspaceError('Your garage role does not permit this action.','WORKSPACE_DENIED')};
+  return {scope:{mode:'commercial',id:base.garage.id,garage:base.garage,role:base.membership.role} as Workspace,error:null};
+ }
+ // Only a genuinely pre-commercial installation can use the original single-garage staff flow.
+ if(missingWorkspaceTable(base.error.code)){
+  const probe=await supabase.from('garages').select('id').limit(1);
+  if(missingWorkspaceTable(probe.error?.code)){
+   const legacy=await supabase.rpc('is_staff');
+   if(!legacy.error&&legacy.data===true)return {scope:{mode:'legacy',id:null,garage:null,role:'owner'} as Workspace,error:null};
+  }
+ }
+ return {scope:null as Workspace|null,error:base.error};
+}
 export async function setActiveStaffGarage(supabase:SupabaseClient<any,any,any>,garageId:string){
  const result=await supabase.rpc('set_active_garage',{target_garage:garageId});
  if(result.error)return {ok:false,error:result.error};
+ const active=await supabase.rpc('active_garage_id');
+ if(active.error||active.data!==garageId)return {ok:false,error:active.error||workspaceError('Workspace switch could not be confirmed.','WORKSPACE_INVALID')};
  storeGarageId(garageId);
  return {ok:true,error:null};
 }
