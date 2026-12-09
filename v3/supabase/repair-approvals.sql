@@ -19,7 +19,8 @@ begin
   if amount<>trunc(amount) or amount not between 0 and 10000000 then return false; end if;
  end loop;
  return true;
-end $$;
+end;
+$;
 
 create or replace function private.valid_repair_decisions(lines jsonb, decisions jsonb)
 returns boolean language plpgsql immutable security invoker set search_path=''
@@ -32,21 +33,24 @@ begin
   if choice not in ('"approve"'::jsonb,'"decline"'::jsonb) then return false; end if;
  end loop;
  return true;
-end $$;
+end;
+$;
 revoke all on function private.valid_repair_lines(jsonb),private.valid_repair_decisions(jsonb,jsonb) from public,anon;
 grant execute on function private.valid_repair_lines(jsonb),private.valid_repair_decisions(jsonb,jsonb) to authenticated;
 
 -- This restricted helper checks ownership without expanding the existing customer job-card SELECT policy,
 -- which only exposes completed jobs. No private job fields are returned.
-create or replace function private.owns_approval_job(gid uuid,jid uuid)
+create or replace function private.owns_approval_job(gid uuid,jid uuid,open_only boolean default false)
 returns boolean language sql stable security definer set search_path=''
 as $$
  select auth.uid() is not null and exists (
-   select 1 from public.job_cards j where j.id=jid and j.garage_id=gid and j.user_id=auth.uid()
+   select 1 from public.job_cards j join public.garages g on g.id=j.garage_id
+   where j.id=jid and j.garage_id=gid and j.user_id=auth.uid()
+   and (not open_only or (j.status not in ('cancelled','completed') and g.status='active' and g.customer_portal))
  )
 $$;
-revoke all on function private.owns_approval_job(uuid,uuid) from public,anon;
-grant execute on function private.owns_approval_job(uuid,uuid) to authenticated;
+revoke all on function private.owns_approval_job(uuid,uuid,boolean) from public,anon;
+grant execute on function private.owns_approval_job(uuid,uuid,boolean) to authenticated;
 
 create table public.repair_approval_requests (
  id uuid primary key default gen_random_uuid(),
@@ -112,7 +116,7 @@ begin
    end if;
    new.withdrawn_by:=auth.uid(); new.withdrawn_at:=clock_timestamp();
   else
-   if old.expires_at<=clock_timestamp() or old.recipient_id is distinct from auth.uid() or not private.owns_approval_job(old.garage_id,old.job_id) then
+   if old.expires_at<=clock_timestamp() or old.recipient_id is distinct from auth.uid() or not private.owns_approval_job(old.garage_id,old.job_id,true) then
     raise exception 'Approval unavailable or expired';
    end if;
    if not private.valid_repair_decisions(old.lines,new.decisions) then raise exception 'Choose approve or decline for every line'; end if;
@@ -120,7 +124,8 @@ begin
   end if;
  end if;
  return new;
-end $$;
+end;
+$;
 revoke all on function private.guard_repair_approval() from public,anon;
 grant execute on function private.guard_repair_approval() to authenticated;
 create trigger repair_approval_guard before insert or update on public.repair_approval_requests
@@ -142,6 +147,6 @@ with check(garage_id=private.active_garage_id() and private.garage_role(garage_i
 create policy "customer read own repair approvals" on public.repair_approval_requests for select to authenticated
 using(recipient_id=auth.uid() and private.owns_approval_job(garage_id,job_id));
 create policy "customer respond to own repair approvals" on public.repair_approval_requests for update to authenticated
-using(recipient_id=auth.uid() and private.owns_approval_job(garage_id,job_id) and decisions is null and not withdraw_requested and expires_at>now())
-with check(recipient_id=auth.uid() and private.owns_approval_job(garage_id,job_id) and decisions is not null and not withdraw_requested and expires_at>now());
+using(recipient_id=auth.uid() and private.owns_approval_job(garage_id,job_id,true) and decisions is null and not withdraw_requested and expires_at>now())
+with check(recipient_id=auth.uid() and private.owns_approval_job(garage_id,job_id,true) and decisions is not null and not withdraw_requested and expires_at>now());
 commit;
