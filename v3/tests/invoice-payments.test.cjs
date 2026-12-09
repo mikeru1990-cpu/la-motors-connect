@@ -1,0 +1,18 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const ts=require('typescript');
+const exportsObject={};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../lib/invoice-payments.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:exportsObject});
+const {invoiceBalance,paymentAmount}=exportsObject;
+const today='2026-12-09';
+test('partial payments reduce balance exactly and preserve unpaid database status',()=>{const b=invoiceBalance({amount:285,status:'unpaid',recorded_payment_pence:10000},today);assert.equal(b.received,10000);assert.equal(b.outstanding,18500);assert.equal(b.status,'part paid')});
+test('legacy paid invoices retain paid status without invented receipt history',()=>{const b=invoiceBalance({amount:99.99,status:'paid'},today);assert.equal(b.outstanding,0);assert.equal(b.received,9999);assert.equal(b.legacy,true)});
+test('due dates count only outstanding and past-due balances',()=>{for(const [status,recorded_payment_pence,expected] of [['unpaid',null,true],['unpaid',5000,true],['paid',10000,false],['void',null,false]])assert.equal(invoiceBalance({amount:100,status,recorded_payment_pence,due_date:'2026-12-08'},today).overdue,expected);assert.equal(invoiceBalance({amount:100,status:'unpaid',due_date:today},today).overdue,false)});
+test('exact pence input rejects zero, negative, overpayment and malformed amounts',()=>{assert.equal(paymentAmount('0.01',100),1);assert.equal(paymentAmount('1.00',100),100);for(const v of ['0','-1','1.01','1.001','1e0',''])assert.throws(()=>paymentAmount(v,100))});
+const sql=fs.readFileSync(path.join(__dirname,'../supabase/invoice-payment-ledger.sql'),'utf8');
+test('ledger restricts access and links payments to tenant-matched invoices',()=>{assert.match(sql,/foreign key\(invoice_id,garage_id\) references public\.invoices\(id,garage_id\)/);assert.match(sql,/alter table public\.invoice_payments enable row level security/);assert.match(sql,/revoke all on public\.invoice_payments from public,anon,authenticated/);assert.doesNotMatch(sql,/grant (update|delete|all).*invoice_payments/);assert.match(sql,/new\.recorded_by:=auth\.uid\(\)/)});
+test('invoice row lock, overpayment check and automatic balance sync are in same transaction',()=>{assert.match(sql,/for update/);assert.match(sql,/paid\+new\.amount_pence>inv\.amount\*100/);assert.match(sql,/create trigger invoice_payment_sync after insert/);assert.match(sql,/Invoice status must match ledger/);assert.match(sql,/Invoice terms are locked once payments are recorded/)});
+test('request retry checks identical details and returns existing receipt ID',()=>{assert.match(sql,/pg_advisory_xact_lock\(hashtextextended\(request_id::text,320\)\)/);assert.match(sql,/existing\.amount_pence is distinct from pence/);assert.match(sql,/return existing\.id/);assert.match(sql,/revoke all on function public\.record_invoice_payment\(uuid,uuid,bigint,text,text,date\) from public,anon/)});
