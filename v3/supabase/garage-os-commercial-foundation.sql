@@ -81,7 +81,7 @@ values (
 on conflict (slug) do nothing;
 
 -- Never use the single-tenant bootstrap to backfill a commercial multi-tenant database.
-do $
+do $$
 begin
   if exists (select 1 from public.garages where slug <> 'la-motors-stroud') then
     raise exception 'Existing multi-tenant database: use a reviewed incremental migration instead';
@@ -450,7 +450,7 @@ language plpgsql
 stable
 security invoker
 set search_path=''
-as $
+as $$
 declare
   selected_garage uuid;
 begin
@@ -461,7 +461,7 @@ begin
   if selected_garage is not null then return selected_garage; end if;
   return (select g.id from public.garages g where g.slug='la-motors-stroud' limit 1);
 end;
-$;
+$$;
 
 grant execute on function public.default_garage_id() to anon,authenticated;
 
