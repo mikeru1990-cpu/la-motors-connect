@@ -1,0 +1,12 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'../'+p),'utf8');
+const sql=read('supabase/booking-workshop-integration.sql');
+test('booking conversion verifies active garage and both required permissions',()=>{assert.match(sql,/gid is distinct from expected_garage/);assert.match(sql,/private\.has_garage_permission\(gid,'workshop'\)/);assert.match(sql,/private\.has_garage_permission\(gid,'customers'\)/);assert.match(sql,/where id=target_booking and garage_id=gid for update/);assert.match(sql,/security invoker/);assert.match(sql,/from public,anon/)});
+test('duplicate booking jobs cannot be created through repeated conversion',()=>{assert.match(sql,/create unique index job_cards_one_booking_uidx/);assert.match(sql,/return j\.id/);assert.match(sql,/Duplicate booking\/job links require reconciliation/)});
+test('customer and vehicle matching remains in tenant and mismatches stop conversion',()=>{assert.match(sql,/where c\.garage_id=gid/);assert.match(sql,/where v\.garage_id=gid/);assert.match(sql,/current_owner is distinct from cid/);assert.match(sql,/Matching phone has different customer name/);assert.match(sql,/foreign key\(customer_id,garage_id\)/);assert.match(sql,/foreign key\(vehicle_id,garage_id\)/)});
+test('job inherits booking account and date; MOT is normalised without changing historical booking keys',()=>{assert.match(sql,/values\(gid,b\.user_id,cid,vid,b\.id/);assert.match(sql,/case when b\.service='MOT Interest' then 'MOT' else b\.service end/);assert.match(sql,/b\.preferred_date,'booked'/);assert.match(sql,/Booking confirmation failed; transaction rolled back/);assert.match(sql,/Sales enquiries cannot be converted/)});
+test('commercial inbox uses one RPC and does not fall through on error',()=>{const s=read('app/dashboard/bookings/page.tsx');assert.match(s,/rpc\('confirm_workshop_booking',\{target_booking:b\.id,expected_garage:scope\.id\}\)/);assert.match(s,/if\(result\.error\|\|!result\.data\)throw Error/);assert.match(s,/setLinkedJobs/);assert.match(s,/dashboard\/jobs\?job=/)});
+test('MOT fallback advertises availability without inventing price',()=>{const s=read('app/services/page.tsx'),b=read('app/booking/page.tsx');assert.match(s,/booking_value:'MOT Interest'.*price_label:'Price on request'/);assert.match(b,/name:'MOT Interest'.*price:'Price on request'/);assert.doesNotMatch(s,/MOT testing is planned/)});
