@@ -11,7 +11,7 @@ export function transitionDemo(state:DemoState,action:DemoAction):DemoState{
  if(action.type==='reset')return initialDemo();
  if(action.type==='task_add'){
   const title=action.title.trim();
-  if(title.length<3||title.length>100||!['Demo Manager','Demo Technician A','Demo Technician B','Demo Sales'].includes(action.owner)||!validDemoDate(action.due)||state.tasks.length>=100)return state;
+  if(title.length<3||title.length>100||!['Demo Manager','Demo Advisor','Demo Technician A','Demo Technician B','Demo Sales','Demo Finance'].includes(action.owner)||!validDemoDate(action.due)||state.tasks.length>=100)return state;
   return {...state,nextTask:state.nextTask+1,tasks:[...state.tasks,{id:'TASK-'+state.nextTask,title,owner:action.owner,due:action.due,done:false}],events:['Demo task added: '+title,...state.events]}
  }
  if(action.type==='task_toggle'){
