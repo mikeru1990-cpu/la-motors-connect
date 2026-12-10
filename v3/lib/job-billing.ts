@@ -3,10 +3,10 @@ export type BillLine={source:string;description:string;net_pence:number;vat_penc
 export type BillingChoice={id:string;mode:'original'|'cost_only';vat_bps:number};
 export type ExtraChoice={id:string;index:number;vat_bps:number};
 export type Extra={id:string;lines:{description:string;amount_pence:number}[];decisions:('approve'|'decline')[]|null;withdraw_requested:boolean};
-export const taxRates=[{value:0,label:'0% / no VAT charged'},{value:500,label:'5%'},{value:2000,label:'20%'}];
+export const taxRates=[{value:-3,label:'Exempt — confirmed treatment'},{value:-2,label:'Outside scope — e.g. qualifying MOT fee'},{value:0,label:'0% — zero-rated'},{value:500,label:'5%'},{value:2000,label:'20%'}];
 function hundredths(value:number|string){const s=String(value);if(!/^\d+(\.\d{1,2})?$/.test(s))throw Error('Invalid cost or quantity');const [w,f='']=s.split('.');const n=Number(w)*100+Number(f.padEnd(2,'0'));if(!Number.isSafeInteger(n)||n>9999999999)throw Error('Value too large');return BigInt(n)}
 export function linePence(quantity:number|string,price:number|string){const n=(hundredths(quantity)*hundredths(price)+BigInt(50))/BigInt(100);if(n>BigInt(9999999999))throw Error('Line total too large');return Number(n)}
-function rate(n:number){if(!taxRates.some(r=>r.value===n))throw Error('Choose a tax treatment');return BigInt(n)}
+function rate(n:number){if(!taxRates.some(r=>r.value===n))throw Error('Choose a tax treatment');return BigInt(Math.max(n,0))}
 export function netLine(source:string,description:string,net:number,vat:number):BillLine{const tax=Number((BigInt(net)*rate(vat)+BigInt(5000))/BigInt(10000));return {source,description,net_pence:net,vat_pence:tax,gross_pence:net+tax,vat_bps:vat}}
 export function grossLine(source:string,description:string,gross:number,vat:number):BillLine{const d=BigInt(10000)+rate(vat);const net=Number((BigInt(gross)*BigInt(10000)+d/BigInt(2))/d);return {source,description,net_pence:net,vat_pence:gross-net,gross_pence:gross,vat_bps:vat}}
 export function billingPreview(costs:CostLine[],extras:Extra[],choices:BillingChoice[],extraChoices:ExtraChoice[]){
@@ -34,3 +34,8 @@ export function quoteReviewIssues(quotes:ReviewQuote[],lines:BillLine[]){
  }
  return issues;
 }
+
+export type InvoiceTaxMode='disabled'|'non_vat'|'vat_registered';
+export function allowedTaxRates(mode:InvoiceTaxMode){return mode==='non_vat'?[{value:0,label:'No VAT charged (not VAT registered)'}]:taxRates}
+export function taxLabel(rate:number,mode:InvoiceTaxMode){return allowedTaxRates(mode).find(t=>t.value===rate)?.label||'Unconfirmed tax treatment'}
+export function billingTaxReady(lines:BillLine[],mode:InvoiceTaxMode){return lines.length>0&&mode!=='disabled'&&lines.every(l=>allowedTaxRates(mode).some(r=>r.value===l.vat_bps)&&(mode!=='non_vat'||l.vat_pence===0))}
