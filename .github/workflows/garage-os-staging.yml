@@ -57,13 +57,15 @@ jobs:
           # The existing production deploy already uses single-account token discovery.
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then unset CLOUDFLARE_ACCOUNT_ID; fi
           test -s .open-next/worker.js
-          npx --no-install wrangler deploy --config wrangler.preview.jsonc --name la-motors-connect-staging
+          node -e "const c=JSON.parse(require('fs').readFileSync('wrangler.jsonc','utf8')); if(c.name!=='la-motors-connect-staging')process.exit(1)"
+          npx --no-install opennextjs-cloudflare deploy
       - name: Verify remote staging URL and blocked booking endpoint
         run: |
           url=https://la-motors-connect-staging.mikeru1990.workers.dev
-          curl --fail --silent --show-error --retry 5 --retry-delay 3 "$url/" > /tmp/staging-home.html
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 5 --max-time 20 "$url/" > /tmp/staging-home.html
           grep -q 'GARAGE OS TEST PREVIEW' /tmp/staging-home.html
           code=$(curl --silent --show-error -o /tmp/staging-booking.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$url/api/bookings")
           test "$code" = 503
           grep -q 'No booking has been sent or saved' /tmp/staging-booking.json
+          PREVIEW_BASE_URL="$url" node tests/browser/staging-smoke.cjs
           printf '## Verified isolated staging preview\n%s\n' "$url/" >> "$GITHUB_STEP_SUMMARY"
