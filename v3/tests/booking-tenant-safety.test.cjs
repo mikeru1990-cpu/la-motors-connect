@@ -26,7 +26,7 @@ async function run(options={}){
     if(name==='next/server')return {NextResponse:{json:(body,init)=>({body,status:init?.status||200})}};
     if(name==='../../../lib/supabase')return {getSupabase:()=>db};
     throw new Error('Unexpected import: '+name);
-  },console:{error(){}},Date,Intl});
+  },console:{error(){}},Date,Intl,process:{env:{NEXT_PUBLIC_GARAGE_OS_PREVIEW:options.preview?'1':''}}});
   const body={service:'Car Keys',registration:'AB12CDE',preferred_date:'2099-01-01',customer_name:'Test User',phone:'07000000000',...options.body};
   const response=await exports.POST({json:async()=>body,headers:{get:()=>null}});
   return {status:response.status,writes,body:response.body};
@@ -82,3 +82,5 @@ test('sales enquiry stays assigned to tenant',async()=>{
   const r=await run({body:{garage_slug:'test-garage',service:'Vehicle Sourcing',vehicle:'Test vehicle'}});
   assert.equal(r.status,200);assert.equal(r.writes[0].garage_id,garage.id);
 });
+
+test('preview rejects all booking writes even with a configured database',async()=>{const r=await run({preview:true});assert.equal(r.status,503);assert.equal(r.writes.length,0);assert.match(r.body.error,/Test preview only/)});
