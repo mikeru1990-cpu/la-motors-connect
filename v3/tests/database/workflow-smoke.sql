@@ -114,4 +114,24 @@ select ci.check_true((select count(*) from public.my_service_history('10000000-0
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000004',true);
 select ci.check_true((select count(*) from public.my_service_history('10000000-0000-0000-0000-000000000001'))=0,'other customer cannot read completed history');
 reset role;
+-- Test VAT registration with a separate new workshop job, not historical invoice mutation.
+update public.garage_invoice_configuration set mode='vat_registered',vat_number='GB123456789',vat_effective_date=current_date-30 where garage_id='10000000-0000-0000-0000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',true);
+select public.confirm_workshop_booking('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001') as vat_job \gset
+insert into public.job_cost_items(garage_id,job_id,kind,description,quantity,unit_cost,unit_price) values
+ ('10000000-0000-0000-0000-000000000001',:'vat_job','other','Test qualifying MOT fee',1,0,45),
+ ('10000000-0000-0000-0000-000000000001',:'vat_job','part','Test standard-rated parts',2,10,25);
+update public.job_cards set status='ready' where id=:'vat_job';
+select jsonb_agg(jsonb_build_object('id',id,'mode','original','vat_bps',case when kind='other' then -2 else 2000 end) order by id) as vat_choices from public.job_cost_items where job_id=:'vat_job' \gset
+select private.reconciled_job_lines('10000000-0000-0000-0000-000000000001',:'vat_job',:'vat_choices','[]') as vat_lines \gset
+select ci.expect_error(format('select public.issue_confirmed_job_invoice(%L,%L,%L,%L,%L,%L,current_date-31)','10000000-0000-0000-0000-000000000001',:'vat_job',:'vat_choices','[]',:'vat_lines','Synthetic VAT billing address'),'VAT registration must cover the tax point','cannot issue for supply before verified VAT registration');
+select public.issue_confirmed_job_invoice('10000000-0000-0000-0000-000000000001',:'vat_job',:'vat_choices','[]',:'vat_lines','Synthetic VAT billing address',current_date) as vat_invoice \gset
+select ci.check_true(exists(select 1 from public.invoices where id=:'vat_invoice' and amount=105 and billing_net_pence=9500 and billing_vat_pence=1000 and issuance_snapshot->>'tax_mode'='vat_registered' and issuance_snapshot->>'outside_scope_pence'='4500' and issuance_snapshot->>'taxable_net_pence'='5000'),'mixed MOT and standard VAT invoice reconciles');
+select ci.check_true(exists(select 1 from public.invoices i cross join lateral jsonb_array_elements(i.issuance_snapshot->'line_details') x where i.id=:'vat_invoice' and x->>'quantity' in ('2','2.00') and x->>'unit_net_pence'='2500' and x->>'tax_code'='standard'),'VAT invoice stores quantity, unit price and tax code');
+select ci.check_true(public.issue_confirmed_job_invoice('10000000-0000-0000-0000-000000000001',:'vat_job',:'vat_choices','[]',:'vat_lines','Synthetic VAT billing address',current_date)=:'vat_invoice'::uuid,'VAT issuance retry reuses invoice');
+select ci.check_true(exists(select 1 from public.invoices where id=:'invoice_id' and issuance_snapshot->>'tax_mode'='non_vat' and billing_vat_pence=0),'historical non-VAT invoice unchanged');
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000002',true);
+select ci.expect_error(format('select public.issue_confirmed_job_invoice(%L,%L,%L,%L,%L,%L,current_date)','10000000-0000-0000-0000-000000000001',:'vat_job',:'vat_choices','[]',:'vat_lines','Synthetic VAT billing address'),'permission required','other garage cannot issue VAT invoice');
+reset role;
 rollback;
