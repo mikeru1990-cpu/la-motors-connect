@@ -1,0 +1,67 @@
+name: Garage OS 333 isolated staging preview
+on:
+  push:
+    branches: [garage-os-313-tenant-safety]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: garage-os-staging-preview
+  cancel-in-progress: false
+jobs:
+  staging-preview:
+    if: github.ref == 'refs/heads/garage-os-313-tenant-safety'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: v3
+    env:
+      NEXT_PUBLIC_GARAGE_OS_PREVIEW: '1'
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check isolated Worker configuration
+        run: |
+          node -e "const c=JSON.parse(require('fs').readFileSync('wrangler.preview.jsonc','utf8')); if(c.name!=='la-motors-connect-staging'||c.vars?.NEXT_PUBLIC_GARAGE_OS_PREVIEW!=='1'||c.routes||c.services||c.d1_databases||c.kv_namespaces||c.r2_buckets||c.triggers)process.exit(1)"
+          cp wrangler.preview.jsonc wrangler.jsonc
+      - run: npm install --ignore-scripts
+      - run: node --test tests/*.test.cjs
+      - run: npx tsc --noEmit
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm install --no-save --ignore-scripts playwright@1.65.2
+      - run: npx playwright install --with-deps chromium
+      - name: Build isolated Worker, no database credentials
+        run: npx --no-install opennextjs-cloudflare build
+      - name: Verify test-only booking and disabled private workspace
+        run: |
+          npm run start -- --hostname 127.0.0.1 > /tmp/garage-os-staging.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; tail -n 50 /tmp/garage-os-staging.log' EXIT
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          node tests/browser/staging-smoke.cjs
+      - name: Deploy only separate staging Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -s .open-next/worker.js
+          npx --no-install wrangler deploy --config wrangler.preview.jsonc --name la-motors-connect-staging
+      - name: Verify remote staging URL and blocked booking endpoint
+        run: |
+          url=https://la-motors-connect-staging.mikeru1990.workers.dev
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 "$url/" > /tmp/staging-home.html
+          grep -q 'GARAGE OS TEST PREVIEW' /tmp/staging-home.html
+          code=$(curl --silent --show-error -o /tmp/staging-booking.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$url/api/bookings")
+          test "$code" = 503
+          grep -q 'No booking has been sent or saved' /tmp/staging-booking.json
+          printf '## Verified isolated staging preview\n%s\n' "$url/" >> "$GITHUB_STEP_SUMMARY"
