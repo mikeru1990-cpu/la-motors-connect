@@ -1,0 +1,52 @@
+name: Garage OS 330 release validation
+on:
+  push:
+    branches: [garage-os-313-tenant-safety]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v3
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - name: Build Cloudflare Worker package (no deployment)
+        run: npx --no-install opennextjs-cloudflare build
+      - name: Verify worker files
+        run: |
+          test -s .open-next/worker.js
+          test -d .open-next/assets
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: v3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - name: Fail release check for high or critical production dependency vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
+      - name: Full dependency advisory report
+        if: always()
+        run: npm audit --json > /tmp/garage-os-audit.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: garage-os-dependency-audit
+          path: /tmp/garage-os-audit.json
+          if-no-files-found: error
