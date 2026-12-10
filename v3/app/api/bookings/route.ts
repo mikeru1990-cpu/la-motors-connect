@@ -9,6 +9,7 @@ function londonToday(){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Eu
 function text(value:unknown,max:number){return String(value??'').trim().slice(0,max)}
 
 export async function POST(request:Request){
+  if(process.env.NEXT_PUBLIC_GARAGE_OS_PREVIEW==='1')return NextResponse.json({ok:false,error:'Test preview only. No booking has been sent or saved.'},{status:503});
   try{
     const body=await request.json();
     const service=text(body.service,80),registration=text(body.registration,24).toUpperCase(),preferredDate=text(body.preferred_date,10),customerName=text(body.customer_name,120),phone=text(body.phone,40),vehicle=text(body.vehicle,160),notes=text(body.notes,2000),garageSlug=text(body.garage_slug,64);
