@@ -80,20 +80,32 @@ select public.adjust_inventory_part('40000000-0000-0000-0000-000000000001',-1,'u
 select ci.check_true(exists(select 1 from public.job_cost_items where job_id=:'job_id' and quantity=1 and unit_cost=10),'stock usage records job cost');
 select ci.check_true((select quantity from public.inventory_parts where id='40000000-0000-0000-0000-000000000001')=1,'stock issue reduces stock');
 select ci.check_true(not has_function_privilege('authenticated','public.issue_reconciled_job_invoice(uuid,jsonb,jsonb,jsonb)','execute'),'invoice issuance remains disabled');
--- Seed an existing unpaid invoice as database admin for the payment tests.
+-- Actual controlled invoice issuance; synthetic tax config only.
+insert into public.job_cost_items(garage_id,job_id,kind,description,quantity,unit_cost,unit_price) values('10000000-0000-0000-0000-000000000001',:'job_id','labour','Test MOT original charge',1,0,45);
+update public.job_cards set status='ready' where id=:'job_id';
+select jsonb_agg(jsonb_build_object('id',id,'mode',case when kind='labour' then 'original' else 'cost_only' end,'vat_bps',0) order by id) as cost_choices from public.job_cost_items where job_id=:'job_id' \gset
+select jsonb_build_array(jsonb_build_object('id',:'approval_id','index',0,'vat_bps',0)) as extra_choices \gset
+select private.reconciled_job_lines('10000000-0000-0000-0000-000000000001',:'job_id',:'cost_choices',:'extra_choices') as reviewed_lines \gset
+select ci.expect_error(format('select public.issue_confirmed_job_invoice(%L,%L,%L,%L,%L,%L,current_date)','10000000-0000-0000-0000-000000000001',:'job_id',:'cost_choices',:'extra_choices',:'reviewed_lines','Synthetic billing address'),'tax configuration not confirmed','unconfirmed VAT mode blocks issuance');
+select ci.expect_error($q$insert into public.garage_invoice_configuration(garage_id,mode,confirmed_at,confirmed_by) values('10000000-0000-0000-0000-000000000001','non_vat',now(),auth.uid())$q$,'permission denied','browser cannot enable invoice configuration');
 reset role;
-insert into public.invoices(id,garage_id,job_id,user_id,customer_name,registration,amount,status,due_date)
-values('80000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001',:'job_id','20000000-0000-0000-0000-000000000003','Synthetic Customer A','AB12CDE',69,'unpaid',current_date+7);
+insert into public.garage_invoice_configuration(garage_id,mode,confirmed_at,confirmed_by) values('10000000-0000-0000-0000-000000000001','non_vat',now(),'20000000-0000-0000-0000-000000000001');
 set local role authenticated;
+select ci.expect_error(format('select public.issue_confirmed_job_invoice(%L,%L,%L,%L,%L,%L,current_date)','10000000-0000-0000-0000-000000000001',:'job_id',:'cost_choices',:'extra_choices','[]','Synthetic billing address'),'Billing data changed','stale review blocked');
+select public.issue_confirmed_job_invoice('10000000-0000-0000-0000-000000000001',:'job_id',:'cost_choices',:'extra_choices',:'reviewed_lines','Synthetic billing address',current_date) as invoice_id \gset
+select ci.check_true(public.issue_confirmed_job_invoice('10000000-0000-0000-0000-000000000001',:'job_id',:'cost_choices',:'extra_choices',:'reviewed_lines','Synthetic billing address',current_date)=:'invoice_id'::uuid,'invoice retry returns same invoice');
+select ci.check_true(exists(select 1 from public.invoices where id=:'invoice_id' and amount=69 and billing_net_pence=6900 and billing_vat_pence=0 and issuance_snapshot->>'customer_address'='Synthetic billing address'),'invoice preserves accepted original and approved extras only');
+select ci.expect_error(format('update public.job_cost_items set unit_price=90 where job_id=%L',:'job_id'),'Job is invoiced','billed source cannot be edited');
+select ci.expect_error(format('update public.invoices set status=''paid'' where id=%L',:'invoice_id'),'Record payments through the ledger','cannot mark issued invoice paid manually');
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000005',true);
-select ci.expect_error($q$select public.record_invoice_payment('81000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001',2000,'cash','',current_date)$q$,'Finance access required','technician cannot record payment');
+select ci.expect_error(format('select public.record_invoice_payment(%L,%L,2000,%L,%L,current_date)','81000000-0000-0000-0000-000000000001',:'invoice_id','cash',''),'Finance access required','technician cannot record payment');
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',true);
-select public.record_invoice_payment('81000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001',2000,'cash','',current_date);
-select public.record_invoice_payment('81000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001',2000,'cash','',current_date);
-select ci.check_true(exists(select 1 from public.invoices where id='80000000-0000-0000-0000-000000000001' and recorded_payment_pence=2000 and status='unpaid'),'partial payment and retry reconciled');
-select ci.expect_error($q$select public.record_invoice_payment('81000000-0000-0000-0000-000000000002','80000000-0000-0000-0000-000000000001',5000,'cash','',current_date)$q$,'exceeds remaining balance','overpayment rejected');
-select public.record_invoice_payment('81000000-0000-0000-0000-000000000003','80000000-0000-0000-0000-000000000001',4900,'card','',current_date);
-select ci.check_true(exists(select 1 from public.invoices where id='80000000-0000-0000-0000-000000000001' and recorded_payment_pence=6900 and status='paid' and paid_at is not null),'final payment settles invoice');
+select public.record_invoice_payment('81000000-0000-0000-0000-000000000001',:'invoice_id',2000,'cash','',current_date);
+select public.record_invoice_payment('81000000-0000-0000-0000-000000000001',:'invoice_id',2000,'cash','',current_date);
+select ci.check_true(exists(select 1 from public.invoices where id=:'invoice_id' and recorded_payment_pence=2000 and status='unpaid'),'partial payment and retry reconciled');
+select ci.expect_error(format('select public.record_invoice_payment(%L,%L,5000,%L,%L,current_date)','81000000-0000-0000-0000-000000000002',:'invoice_id','cash',''),'exceeds remaining balance','overpayment rejected');
+select public.record_invoice_payment('81000000-0000-0000-0000-000000000003',:'invoice_id',4900,'card','',current_date);
+select ci.check_true(exists(select 1 from public.invoices where id=:'invoice_id' and recorded_payment_pence=6900 and status='paid' and paid_at is not null),'final payment settles invoice');
 update public.job_cards set status='completed',technician_notes='SYNTHETIC STAFF ONLY',description='SYNTHETIC PRIVATE DESCRIPTION' where id=:'job_id';
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',true);
 select ci.check_true((select count(*) from public.job_cards)=0,'customer cannot read full internal job card rows');
