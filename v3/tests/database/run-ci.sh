@@ -18,7 +18,7 @@ alter default privileges in schema public revoke select,insert,update,delete on 
 alter default privileges in schema public revoke select on tables from anon;
 alter default privileges in schema public revoke usage,select on sequences from authenticated;
 SQL
-for migration in garage-os-commercial-foundation workshop-resource-planning vehicle-health-checks repair-approvals approved-repair-quotations invoice-payment-ledger reconciled-job-billing supplier-purchasing booking-workshop-integration unified-finance-authorisation supplier-goods-in la-motors-mot-availability customer-history-privacy controlled-invoice-issuance; do
+for migration in garage-os-commercial-foundation workshop-resource-planning vehicle-health-checks repair-approvals approved-repair-quotations invoice-payment-ledger reconciled-job-billing supplier-purchasing booking-workshop-integration unified-finance-authorisation supplier-goods-in la-motors-mot-availability customer-history-privacy controlled-invoice-issuance vat-invoice-issuance; do
  echo "::group::Commercial: $migration"
  psql -X -v ON_ERROR_STOP=1 -f "supabase/$migration.sql"
  echo "::endgroup::"
