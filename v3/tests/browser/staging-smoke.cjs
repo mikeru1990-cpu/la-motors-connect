@@ -1,0 +1,11 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{const base=process.env.PREVIEW_BASE_URL||'http://127.0.0.1:3000';const browser=await chromium.launch();
+try{const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+await page.goto(base+'/');await page.locator('[data-preview-banner="true"]').waitFor();assert.match(await page.locator('meta[name="robots"]').getAttribute('content'),/noindex/);
+const mot=page.getByRole('link',{name:'Book Your MOT',exact:true});await mot.click();await page.getByPlaceholder('AB12 CDE').fill('AB12 CDE');await page.getByRole('button',{name:/CONTINUE/}).click();
+const min=await page.locator('input[type=date]').getAttribute('min');await page.locator('input[type=date]').fill(min);await page.getByRole('button',{name:/CONTINUE/}).click();await page.getByPlaceholder('Your name').fill('Synthetic Preview');await page.getByPlaceholder('07...').fill('07000000000');await page.getByRole('button',{name:/CONTINUE/}).click();
+await page.getByRole('button',{name:/TEST BOOKING \(NOT SENT\)/}).click();await page.getByText('Test preview only. No booking has been sent or saved.',{exact:true}).waitFor();
+const blocked=await page.request.post(base+'/api/bookings',{data:{}});assert.equal(blocked.status(),503);assert.match((await blocked.json()).error,/Test preview only/);
+await page.goto(base+'/dashboard/jobs');await page.getByRole('heading',{name:'Workspace access required'}).waitFor();console.log('PASS: isolated preview, MOT form and server write block');
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
