@@ -5,7 +5,8 @@ import {useParams} from 'next/navigation';
 import {getBrowserSupabase} from '../../../../../../lib/supabase-browser';
 import {garageAddress,getStaffGarages,oneGarage,roleCan,type GarageProfile,type GarageMembership} from '../../../../../../lib/garage-os';
 
-type Doc={id:string;recorded_payment_pence?:number|null;repair_approval_id?:string|null;approved_repair_lines?:{description:string;amount_pence:number}[]|null;job_id:string|null;customer_name:string;phone:string|null;registration:string;vehicle:string;description:string;amount:number;status:string;created_at:string;valid_until?:string|null;due_date?:string|null;invoice_number?:number};
+type IssuanceSnapshot={tax_mode:'non_vat';supplier_name:string;supplier_address:string;supplier_phone:string|null;supplier_email:string|null;customer_address:string;supply_date:string;issued_at:string};
+type Doc={id:string;billing_lines?:{source:string;description:string;gross_pence:number;net_pence:number;vat_pence:number}[]|null;issuance_snapshot?:IssuanceSnapshot|null;recorded_payment_pence?:number|null;repair_approval_id?:string|null;approved_repair_lines?:{description:string;amount_pence:number}[]|null;job_id:string|null;customer_name:string;phone:string|null;registration:string;vehicle:string;description:string;amount:number;status:string;created_at:string;valid_until?:string|null;due_date?:string|null;invoice_number?:number};
 
 function niceDate(v?:string|null){if(!v)return '—';const d=new Date(v.slice(0,10)+'T12:00:00');return Number.isNaN(d.getTime())?v:d.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}
 function money(v:number){return '£'+Number(v||0).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})}
@@ -42,7 +43,7 @@ export default function FinanceDocument(){
  const balance=type==='invoice'?(doc.status==='void'?0:doc.status==='paid'?0:Math.max(0,Number(doc.amount)-(Number(doc.recorded_payment_pence||0)/100))):Number(doc.amount);
  const label=isReview?'REVIEW QUOTATION':type==='invoice'?'INVOICE':'QUOTE';
  const number=type==='invoice'&&doc.invoice_number?'INV-'+String(doc.invoice_number).padStart(5,'0'):'QUOTE-'+doc.id.slice(0,8).toUpperCase();
- const tel=cleanPhone(doc.phone),wp=whatsappPhone(doc.phone),garageName=garage?.name||'the garage',address=garageAddress(garage);
+ const snap=type==='invoice'?doc.issuance_snapshot:null;const tel=cleanPhone(doc.phone),wp=whatsappPhone(doc.phone),garageName=snap?.supplier_name||garage?.name||'the garage',address=snap?.supplier_address||garageAddress(garage),supplierName=snap?.supplier_name||garage?.legal_name||garageName,supplierPhone=snap?snap.supplier_phone:garage?.phone,supplierEmail=snap?snap.supplier_email:garage?.email;
  const message=type==='invoice'
   ? 'Hi '+doc.customer_name+', it\'s '+garageName+'. Your invoice '+number+' for '+doc.registration+' has an outstanding balance of '+money(balance)+(doc.due_date?' and is due '+niceDate(doc.due_date):'')+'. Please get in touch if you need anything. Thanks, '+garageName+'.'
   : 'Hi '+doc.customer_name+', it\'s '+garageName+'. Your quote '+number+' for '+doc.registration+' is '+money(doc.amount)+(doc.valid_until?' and is valid until '+niceDate(doc.valid_until):'')+'. Please get in touch if you would like to discuss it. Thanks, '+garageName+'.';
@@ -60,22 +61,22 @@ export default function FinanceDocument(){
    </header>
 
    <section className="financeDocumentMeta">
-    <div><small>FROM</small><b>{garage?.legal_name||garageName}</b>{address&&<span>{address}</span>}{garage?.phone&&<span>{garage.phone}</span>}{garage?.email&&<span>{garage.email}</span>}</div>
-    <div><small>CUSTOMER</small><b>{doc.customer_name}</b>{doc.phone&&<span>{doc.phone}</span>}<span>{doc.registration}</span><span>{doc.vehicle||'Vehicle details not supplied'}</span></div>
-    <div><small>{type==='invoice'?'INVOICE DATE':'QUOTE DATE'}</small><b>{niceDate(doc.created_at)}</b><small>{type==='invoice'?'DUE DATE':'VALID UNTIL'}</small><b>{niceDate(type==='invoice'?doc.due_date:doc.valid_until)}</b></div>
+    <div><small>FROM</small><b>{supplierName}</b>{address&&<span>{address}</span>}{supplierPhone&&<span>{supplierPhone}</span>}{supplierEmail&&<span>{supplierEmail}</span>}</div>
+    <div><small>CUSTOMER</small><b>{doc.customer_name}</b>{snap?.customer_address&&<span style={{whiteSpace:'pre-line'}}>{snap.customer_address}</span>}{doc.phone&&<span>{doc.phone}</span>}<span>{doc.registration}</span><span>{doc.vehicle||'Vehicle details not supplied'}</span></div>
+    <div><small>{type==='invoice'?'INVOICE DATE':'QUOTE DATE'}</small><b>{niceDate(snap?.issued_at||doc.created_at)}</b>{snap&&<><small>SUPPLY DATE</small><b>{niceDate(snap.supply_date)}</b></>}<small>{type==='invoice'?'DUE DATE':'VALID UNTIL'}</small><b>{niceDate(type==='invoice'?doc.due_date:doc.valid_until)}</b></div>
    </section>
 
    <section className="financeDocumentWork">
     <div className="financeDocumentWorkHead"><span>WORK / DESCRIPTION</span><span>AMOUNT</span></div>
-    {isReview?<><p>Internal review only — approved extras, not an invoice or total job price. Reconcile against existing charges before billing.</p>{(doc.approved_repair_lines||[]).map((line,i)=><div className="financeDocumentLine" key={i}><p>{line.description}</p><strong>{money(line.amount_pence/100)}</strong></div>)}<small>Agreed gross prices, including VAT where applicable. No additional VAT has been calculated.</small></>:<div className="financeDocumentLine"><p>{doc.description||'Workshop work'}</p><strong>{money(doc.amount)}</strong></div>}
+    {isReview?<><p>Internal review only — approved extras, not an invoice or total job price. Reconcile against existing charges before billing.</p>{(doc.approved_repair_lines||[]).map((line,i)=><div className="financeDocumentLine" key={i}><p>{line.description}</p><strong>{money(line.amount_pence/100)}</strong></div>)}<small>Agreed gross prices, including VAT where applicable. No additional VAT has been calculated.</small></>:snap&&doc.billing_lines?<>{doc.billing_lines.map(line=><div className="financeDocumentLine" key={line.source}><p>{line.description}</p><strong>{money(line.gross_pence/100)}</strong></div>)}<small>No VAT charged — standard non-VAT invoice.</small></>:<div className="financeDocumentLine"><p>{doc.description||'Workshop work'}</p><strong>{money(doc.amount)}</strong></div>}
    </section>
 
-   <section className="financeDocumentTotal"><div><small>{isReview?'APPROVED EXTRAS TOTAL':type==='invoice'?'AMOUNT DUE':'QUOTED TOTAL'}</small><strong>{money(balance)}</strong></div></section>
-   {type==='invoice'&&doc.recorded_payment_pence!=null&&<section className="financeDocumentMeta"><div><small>INVOICE TOTAL</small><b>{money(doc.amount)}</b></div><div><small>PAYMENTS RECEIVED</small><b>{money(Number(doc.recorded_payment_pence)/100)}</b></div><div><small>OUTSTANDING</small><b>{money(balance)}</b></div></section>}
+   <section className="financeDocumentTotal"><div><small>{isReview?'APPROVED EXTRAS TOTAL':type==='invoice'?'INVOICE TOTAL':'QUOTED TOTAL'}</small><strong>{money(doc.amount)}</strong></div></section>
+   {type==='invoice'&&(doc.recorded_payment_pence!=null||snap)&&<section className="financeDocumentMeta"><div><small>INVOICE TOTAL</small><b>{money(doc.amount)}</b></div><div><small>PAYMENTS RECEIVED</small><b>{money(doc.status==='paid'&&doc.recorded_payment_pence==null?doc.amount:Number(doc.recorded_payment_pence||0)/100)}</b></div><div><small>OUTSTANDING</small><b>{money(balance)}</b></div></section>}
 
    <footer className="financeDocumentFooter">
-    <div><b>{garage?.legal_name||garageName}</b><span>{garage?.tagline||'Automotive Specialists'}</span></div>
-    <div>{garage?.phone&&<span>{garage.phone}</span>}{address&&<span>{address}</span>}</div>
+    <div><b>{supplierName}</b><span>{garage?.tagline||'Automotive Specialists'}</span></div>
+    <div>{supplierPhone&&<span>{supplierPhone}</span>}{address&&<span>{address}</span>}</div>
    </footer>
   </article>
  </main>
