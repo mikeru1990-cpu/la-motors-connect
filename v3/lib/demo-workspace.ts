@@ -1,11 +1,30 @@
+export type DemoTask={id:string;title:string;owner:string;due:string;done:boolean};
+export const demoDay='2026-12-10';
+export function validDemoDate(date:string){return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!isNaN(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date}
 export type DemoCar={id:string;name:string;registration:string;cost:number;price:number;status:'available'|'reserved'|'sold'|'preparation';leadId?:string};
 export type DemoLead={id:string;customer:string;kind:'viewing'|'sourcing'|'part_exchange';description:string;status:'new'|'contacted'|'reserved'|'won'|'closed';carId?:string;tradeValue:number;tradeName?:string;tradeRegistration?:string;cashReceived:number};
 export type DemoJob={id:string;customer:string;vehicle:string;registration:string;service:string;status:'requested'|'booked'|'checked_in'|'inspecting'|'ready'|'invoiced';amount:number;approvedExtra:number;paid:number;mileage:number|null;fuel:string;technician:string;slot:string;motDue:string;serviceDue:string;partUsed:boolean};
-export type DemoState={jobs:DemoJob[];stock:number;ordered:number;received:number;events:string[];cars:DemoCar[];leads:DemoLead[]};
-export type DemoAction={type:'confirm'|'inspect'|'approve'|'decline'|'issue'|'pay';id:string;amount?:number}|{type:'check_in';id:string;mileage:number;fuel:string}|{type:'schedule';id:string;technician:string;slot:string}|{type:'due';id:string;field:'motDue'|'serviceDue';value:string}|{type:'use_part';id:string}|{type:'receive';quantity:number}|{type:'lead_contact'|'lead_close'|'reserve_car'|'complete_sale'|'release_car';id:string}|{type:'value_trade';id:string;value:number}|{type:'reset'};
-export function initialDemo():DemoState{return {jobs:[{id:'DEMO-001',customer:'Demo Customer A',vehicle:'Ford Focus',registration:'DEMO 01',service:'MOT',status:'requested',amount:4500,approvedExtra:0,paid:0,mileage:null,fuel:'',technician:'Unassigned',slot:'09:00',motDue:'2026-12-18',serviceDue:'2027-01-15',partUsed:false},{id:'DEMO-002',customer:'Demo Customer B',vehicle:'VW Golf',registration:'DEMO 02',service:'Service',status:'booked',amount:12000,approvedExtra:0,paid:0,mileage:null,fuel:'',technician:'Demo Technician A',slot:'10:30',motDue:'2027-02-20',serviceDue:'2026-12-22',partUsed:false}],stock:2,ordered:10,received:0,cars:[{id:'CAR-1',name:'Demo Ford Fiesta',registration:'DEMO 11',cost:450000,price:599500,status:'available'},{id:'CAR-2',name:'Demo Vauxhall Corsa',registration:'DEMO 12',cost:380000,price:499500,status:'available'}],leads:[{id:'LEAD-1',customer:'Demo Buyer A',kind:'part_exchange',description:'Interested in the Fiesta with an existing car to trade in',status:'new',carId:'CAR-1',tradeValue:0,tradeName:'Demo Peugeot 208',tradeRegistration:'DEMO 13',cashReceived:0},{id:'LEAD-2',customer:'Demo Buyer B',kind:'sourcing',description:'Looking for a small automatic car',status:'new',tradeValue:0,cashReceived:0},{id:'LEAD-3',customer:'Demo Buyer C',kind:'viewing',description:'Would like to view the Corsa',status:'new',carId:'CAR-2',tradeValue:0,cashReceived:0}],events:['Demo workspace created with fictional records.']}}
+export type DemoState={jobs:DemoJob[];stock:number;ordered:number;received:number;events:string[];cars:DemoCar[];leads:DemoLead[];tasks:DemoTask[];nextTask:number;followedUp:string[]};
+export type DemoAction={type:'confirm'|'inspect'|'approve'|'decline'|'issue'|'pay';id:string;amount?:number}|{type:'check_in';id:string;mileage:number;fuel:string}|{type:'schedule';id:string;technician:string;slot:string}|{type:'due';id:string;field:'motDue'|'serviceDue';value:string}|{type:'use_part';id:string}|{type:'receive';quantity:number}|{type:'lead_contact'|'lead_close'|'reserve_car'|'complete_sale'|'release_car';id:string}|{type:'value_trade';id:string;value:number}|{type:'task_add';title:string;owner:string;due:string}|{type:'task_toggle';id:string}|{type:'record_followup';id:string;field:'motDue'|'serviceDue';due:string}|{type:'reset'};
+export function initialDemo():DemoState{return {jobs:[{id:'DEMO-001',customer:'Demo Customer A',vehicle:'Ford Focus',registration:'DEMO 01',service:'MOT',status:'requested',amount:4500,approvedExtra:0,paid:0,mileage:null,fuel:'',technician:'Unassigned',slot:'09:00',motDue:'2026-12-18',serviceDue:'2027-01-15',partUsed:false},{id:'DEMO-002',customer:'Demo Customer B',vehicle:'VW Golf',registration:'DEMO 02',service:'Service',status:'booked',amount:12000,approvedExtra:0,paid:0,mileage:null,fuel:'',technician:'Demo Technician A',slot:'10:30',motDue:'2027-02-20',serviceDue:'2026-12-22',partUsed:false}],stock:2,ordered:10,received:0,cars:[{id:'CAR-1',name:'Demo Ford Fiesta',registration:'DEMO 11',cost:450000,price:599500,status:'available'},{id:'CAR-2',name:'Demo Vauxhall Corsa',registration:'DEMO 12',cost:380000,price:499500,status:'available'}],leads:[{id:'LEAD-1',customer:'Demo Buyer A',kind:'part_exchange',description:'Interested in the Fiesta with an existing car to trade in',status:'new',carId:'CAR-1',tradeValue:0,tradeName:'Demo Peugeot 208',tradeRegistration:'DEMO 13',cashReceived:0},{id:'LEAD-2',customer:'Demo Buyer B',kind:'sourcing',description:'Looking for a small automatic car',status:'new',tradeValue:0,cashReceived:0},{id:'LEAD-3',customer:'Demo Buyer C',kind:'viewing',description:'Would like to view the Corsa',status:'new',carId:'CAR-2',tradeValue:0,cashReceived:0}],tasks:[{id:'TASK-1',title:'Review tomorrow’s workshop capacity',owner:'Demo Manager',due:demoDay,done:false}],nextTask:2,followedUp:[],events:['Demo workspace created with fictional records.']}}
 export function transitionDemo(state:DemoState,action:DemoAction):DemoState{
  if(action.type==='reset')return initialDemo();
+ if(action.type==='task_add'){
+  const title=action.title.trim();
+  if(title.length<3||title.length>100||!['Demo Manager','Demo Technician A','Demo Technician B','Demo Sales'].includes(action.owner)||!validDemoDate(action.due)||state.tasks.length>=100)return state;
+  return {...state,nextTask:state.nextTask+1,tasks:[...state.tasks,{id:'TASK-'+state.nextTask,title,owner:action.owner,due:action.due,done:false}],events:['Demo task added: '+title,...state.events]}
+ }
+ if(action.type==='task_toggle'){
+  const task=state.tasks.find(t=>t.id===action.id);if(!task)return state;
+  return {...state,tasks:state.tasks.map(t=>t.id===task.id?{...t,done:!t.done}:t),events:[(task.done?'Demo task reopened: ':'Demo task completed: ')+task.title,...state.events]}
+ }
+ if(action.type==='record_followup'){
+  const job=state.jobs.find(j=>j.id===action.id);
+  if(!job||!['motDue','serviceDue'].includes(action.field)||job[action.field]!==action.due||!validDemoDate(action.due))return state;
+  const key=job.id+':'+action.field+':'+action.due;
+  if(state.followedUp.includes(key))return state;
+  return {...state,followedUp:[...state.followedUp,key],events:[job.id+' · Example '+(action.field==='motDue'?'MOT':'service')+' reminder reviewed (not sent)',...state.events]}
+ }
  if(action.type==='receive'){if(!Number.isSafeInteger(action.quantity)||action.quantity<=0||state.received+action.quantity>state.ordered)return state;return {...state,stock:state.stock+action.quantity,received:state.received+action.quantity,events:['Demo delivery: '+action.quantity+' units received',...state.events]}}
  if(action.type==='lead_contact'||action.type==='lead_close'||action.type==='reserve_car'||action.type==='complete_sale'||action.type==='release_car'||action.type==='value_trade'){
   const l=state.leads.find(x=>x.id===action.id);if(!l)return state;
@@ -42,4 +61,41 @@ export function demoPerformance(state:DemoState){
  const billed=state.jobs.filter(j=>j.status==='invoiced'),sold=state.cars.filter(c=>c.status==='sold');
  const workshopBilled=billed.reduce((n,j)=>n+j.amount+j.approvedExtra,0),workshopCash=billed.reduce((n,j)=>n+j.paid,0),salesValue=sold.reduce((n,c)=>n+c.price,0),salesCash=state.leads.filter(l=>l.status==='won').reduce((n,l)=>n+l.cashReceived,0);
  return {workshopBilled,workshopCash,workshopOutstanding:workshopBilled-workshopCash,salesValue,salesCash,salesMargin:sold.reduce((n,c)=>n+c.price-c.cost,0),stockCost:state.cars.filter(c=>c.status!=='sold').reduce((n,c)=>n+c.cost,0),openLeads:state.leads.filter(l=>['new','contacted','reserved'].includes(l.status)).length,soldCount:sold.length};
+}
+
+export type ActionArea='Workshop'|'Finance'|'Sales'|'Stock'|'Follow-up'|'Tasks';
+export type DemoAttention={id:string;area:ActionArea;priority:'urgent'|'today'|'upcoming';title:string;detail:string;target:'Jobs'|'Money'|'Sales'|'Parts'|'Follow-up'|'Actions'|'Showroom';recordId?:string;due?:string};
+export function demoAttention(state:DemoState,today=demoDay):DemoAttention[]{
+ if(!validDemoDate(today))return [];
+ const rows:DemoAttention[]=[];
+ const horizon=new Date(Date.parse(today)+14*86400000).toISOString().slice(0,10);
+ const gbp=(p:number)=>'£'+(p/100).toFixed(2);
+ for(const j of state.jobs){
+  const detail=j.registration+' · '+j.customer;
+  const work=(kind:string,title:string,priority:DemoAttention['priority'])=>rows.push({id:j.id+':'+kind,area:'Workshop',priority,title,detail,target:'Jobs',recordId:j.id});
+  if(j.status==='requested')work('confirm','Confirm booking','today');
+  if(j.status==='booked')work('checkin','Check in vehicle','today');
+  if(j.status==='checked_in')work('inspection','Complete vehicle inspection','today');
+  if(j.status==='inspecting')work('approval','Review outstanding repair approval','urgent');
+  if(j.status==='ready'){
+   if(j.approvedExtra>0&&!j.partUsed)work('parts',state.stock===0?'Repair blocked — no stock':'Allocate approved repair part',state.stock===0?'urgent':'today');
+   else work('invoice','Issue reviewed invoice','today');
+  }
+  const balance=j.amount+j.approvedExtra-j.paid;
+  if(j.status==='invoiced'&&balance>0)rows.push({id:j.id+':balance',area:'Finance',priority:'today',title:'Review outstanding payment',detail:detail+' · '+gbp(balance),target:'Money',recordId:j.id});
+  for(const field of ['motDue','serviceDue'] as const){
+   const due=j[field],key=j.id+':'+field+':'+due;
+   if(validDemoDate(due)&&due<=horizon&&!state.followedUp.includes(key))rows.push({id:key,area:'Follow-up',priority:due<today?'urgent':due===today?'today':'upcoming',title:field==='motDue'?'MOT reminder due':'Service reminder due',detail:detail+' · '+due,target:'Follow-up',recordId:j.id,due});
+  }
+ }
+ for(const l of state.leads){
+  const title=l.status==='new'?'Contact new sales enquiry':l.status==='contacted'?'Follow up sales enquiry':l.status==='reserved'?'Review vehicle reservation':'';
+  if(title)rows.push({id:l.id+':'+l.status,area:'Sales',priority:l.status==='new'?'today':'upcoming',title,detail:l.customer+' · '+l.kind.replaceAll('_',' '),target:'Sales',recordId:l.id});
+ }
+ if(state.stock<=1)rows.push({id:'stock:low',area:'Stock',priority:state.stock===0?'urgent':'today',title:'Review low parts stock',detail:state.stock+' example units on hand',target:'Parts'});
+ if(state.received<state.ordered)rows.push({id:'stock:delivery',area:'Stock',priority:'upcoming',title:'Supplier delivery outstanding',detail:(state.ordered-state.received)+' example units remaining',target:'Parts'});
+ for(const c of state.cars.filter(c=>c.status==='preparation'))rows.push({id:c.id+':prep',area:'Sales',priority:'upcoming',title:'Prepare trade-in for showroom',detail:c.name+' · '+c.registration,target:'Showroom',recordId:c.id});
+ for(const t of state.tasks.filter(t=>!t.done))rows.push({id:t.id,area:'Tasks',priority:t.due<today?'urgent':t.due===today?'today':'upcoming',title:t.title,detail:t.owner+' · '+t.due,target:'Actions',recordId:t.id,due:t.due});
+ const order={urgent:0,today:1,upcoming:2};
+ return rows.sort((a,b)=>order[a.priority]-order[b.priority]||(a.due||today).localeCompare(b.due||today)||a.id.localeCompare(b.id));
 }
