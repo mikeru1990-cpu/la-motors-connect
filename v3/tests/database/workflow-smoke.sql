@@ -94,5 +94,12 @@ select ci.check_true(exists(select 1 from public.invoices where id='80000000-000
 select ci.expect_error($q$select public.record_invoice_payment('81000000-0000-0000-0000-000000000002','80000000-0000-0000-0000-000000000001',5000,'cash','',current_date)$q$,'exceeds remaining balance','overpayment rejected');
 select public.record_invoice_payment('81000000-0000-0000-0000-000000000003','80000000-0000-0000-0000-000000000001',4900,'card','',current_date);
 select ci.check_true(exists(select 1 from public.invoices where id='80000000-0000-0000-0000-000000000001' and recorded_payment_pence=6900 and status='paid' and paid_at is not null),'final payment settles invoice');
+update public.job_cards set status='completed',technician_notes='SYNTHETIC STAFF ONLY',description='SYNTHETIC PRIVATE DESCRIPTION' where id=:'job_id';
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',true);
+select ci.check_true((select count(*) from public.job_cards)=0,'customer cannot read full internal job card rows');
+select ci.check_true(exists(select 1 from public.my_service_history('10000000-0000-0000-0000-000000000001') where id=:'job_id' and description=''),'customer receives only safe completed history');
+select ci.check_true((select count(*) from public.my_service_history('10000000-0000-0000-0000-000000000002'))=0,'history restricted to selected garage');
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000004',true);
+select ci.check_true((select count(*) from public.my_service_history('10000000-0000-0000-0000-000000000001'))=0,'other customer cannot read completed history');
 reset role;
 rollback;
