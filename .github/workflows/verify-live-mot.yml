@@ -1,0 +1,42 @@
+name: L.A Motors public MOT verification
+on:
+  push:
+    branches: [garage-os-313-tenant-safety]
+    paths: ['.github/workflows/verify-live-mot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify deployed public homepage and services (no booking submitted)
+        run: |
+          base=https://la-motors-connect-v3.mikeru1990.workers.dev
+          curl --fail --silent --show-error --max-time 30 -H 'Cache-Control: no-cache' "$base/?mot-check=$GITHUB_RUN_ID" > /tmp/home.html
+          curl --fail --silent --show-error --max-time 30 -H 'Cache-Control: no-cache' "$base/services?mot-check=$GITHUB_RUN_ID" > /tmp/services.html
+          python - <<'PY'
+          from html.parser import HTMLParser
+          class Visible(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.skip=0;self.text=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag in ('script','style'): self.skip+=1
+              def handle_endtag(self,tag):
+                  if tag in ('script','style'): self.skip=max(0,self.skip-1)
+              def handle_data(self,data):
+                  if not self.skip: self.text.append(data)
+          def read(path):
+              p=Visible()
+              with open(path) as f:p.feed(f.read())
+              return ' '.join(' '.join(p.text).split())
+          home=read('/tmp/home.html')
+          services=read('/tmp/services.html')
+          assert 'Is your MOT due?' in home, 'Homepage MOT promotion unavailable (check catalogue flags)'
+          assert 'Book Your MOT' in home or 'Contact the garage' in home, 'Homepage MOT action unavailable'
+          assert 'MOT testing is planned' not in services, 'Old MOT description still visible'
+          assert 'Register interest now' not in services, 'Old MOT label still visible'
+          assert 'MOTs are now available' in services or 'Now taking MOT bookings' in services, 'MOT launch wording not found; check configured catalogue'
+          print('PASS: published homepage MOT promotion and service wording')
+          PY
