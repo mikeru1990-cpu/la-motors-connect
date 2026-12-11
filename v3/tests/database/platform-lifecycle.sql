@@ -1,4 +1,19 @@
 begin;
+create schema ci;
+grant usage on schema ci to anon,authenticated;
+create function ci.check_true(ok boolean,label text) returns void language plpgsql security invoker as $
+begin if ok is distinct from true then raise exception 'FAILED: %',label; end if; raise notice 'PASS: %',label; end;
+$;
+create function ci.expect_error(statement text,expected text,label text) returns void language plpgsql security invoker as $
+begin
+ begin execute statement;
+ exception when others then
+   if position(lower(expected) in lower(sqlerrm))>0 then raise notice 'PASS: %',label;return;end if;
+   raise exception 'FAILED: % (unexpected error: %)',label,sqlerrm;
+ end;
+ raise exception 'FAILED: % (unexpected success)',label;
+end;
+$;
 insert into auth.users(id,email) values('29000000-0000-0000-0000-000000000011','owner@example.invalid'),('29000000-0000-0000-0000-000000000012','support@example.invalid');
 insert into private.platform_operators(user_id,role) values('29000000-0000-0000-0000-000000000011','platform_owner'),('29000000-0000-0000-0000-000000000012','platform_support');
 set local role authenticated;
