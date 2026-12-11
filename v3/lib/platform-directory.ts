@@ -12,3 +12,16 @@ export type PlatformChange={id:string;garage_id:string;action:'create_trial'|Lif
 export function lifecycleAction(status:PlatformGarage['status']):LifecycleAction|null{return status==='trial'?'activate':status==='active'?'suspend':status==='suspended'?'reactivate':null}
 export function validTrial(name:string,slug:string,reason:string){return name.trim().length>=3&&name.trim().length<=100&&slug.length>=3&&slug.length<=50&&/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)&&validReason(reason)}
 export function validReason(reason:string){return reason.trim().length>=5&&reason.trim().length<=500}
+
+export const packagePlans=['starter','professional','premium','enterprise'] as const;
+export const platformFeatures=['workshop','showroom','sales','finance','job_costing','parts','purchasing','follow_up','performance'] as const;
+export type FeatureKey=typeof platformFeatures[number];
+export type FeatureSelection=Record<FeatureKey,boolean>;
+export type SubscriptionProposal={id:string;garage_id:string;expected_plan:PlatformGarage['plan'];proposed_plan:PlatformGarage['plan'];monthly_pence:number|null;seat_limit:number|null;features:FeatureSelection;reason:string;status:'pending'|'withdrawn';created_at:string;withdrawn_at:string|null};
+export function suggestedFeatures(plan:PlatformGarage['plan']):FeatureSelection{
+ const keys=plan==='starter'?['workshop','showroom']:plan==='professional'?['workshop','showroom','sales','finance','parts','follow_up']:platformFeatures;
+ return Object.fromEntries(platformFeatures.map(k=>[k,keys.includes(k)])) as FeatureSelection
+}
+export function featureDependencies(f:FeatureSelection){return (!f.job_costing||(f.workshop&&f.finance))&&(!f.purchasing||f.parts)}
+export function proposalPrice(value:string){if(!value.trim())return null;if(!/^\d{1,6}(\.\d{1,2})?$/.test(value.trim()))return undefined;const n=Math.round(Number(value)*100);return n<=10000000?n:undefined}
+export function proposalSeats(value:string){if(!value.trim())return null;if(!/^\d{1,5}$/.test(value.trim()))return undefined;const n=Number(value);return n>=1&&n<=10000?n:undefined}
