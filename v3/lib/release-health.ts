@@ -17,7 +17,7 @@ export function releaseIdentity(){
  return {environment:process.env.NEXT_PUBLIC_GARAGE_OS_PREVIEW==='1'?'staging':'production',sha:shaValid(sha)?sha:null,run:run&&/^\d+$/.test(run)?run:null,database:process.env.NEXT_PUBLIC_GARAGE_OS_PREVIEW==='1'?'intentionally disconnected':'not checked'};
 }
 export function exactChecks(sha:string,runs:Run[]){return requiredChecks.map(c=>{
- const r=runs.filter(r=>r.head_sha===sha&&r.path.split('@')[0]===c.path&&Number.isSafeInteger(r.id)&&r.id>0).sort((a,b)=>b.created_at.localeCompare(a.created_at)||(b.run_attempt||0)-(a.run_attempt||0)||b.id-a.id)[0];
+ const r=runs.filter(r=>r.head_sha===sha&&typeof r.path==='string'&&r.path.split('@')[0]===c.path&&Number.isSafeInteger(r.id)&&r.id>0).sort((a,b)=>b.created_at.localeCompare(a.created_at)||(b.run_attempt||0)-(a.run_attempt||0)||b.id-a.id)[0];
  return {label:c.label,status:r?(r.status==='completed'?r.conclusion||'unknown':r.status):'not reported',runId:r?.id??null}
 })}
-export function deploymentRun(runs:Run[]){const r=runs.filter(r=>r.path.split('@')[0]==='.github/workflows/deploy-cloudflare.yml'&&r.status==='completed'&&r.conclusion==='success'&&shaValid(r.head_sha)&&Number.isSafeInteger(r.id)&&r.id>0).sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id-a.id)[0];return r?{sha:r.head_sha,runId:r.id,recordedAt:r.created_at}:null}
+export function deploymentRun(runs:Run[]){const r=runs.filter(r=>typeof r.path==='string'&&r.path.split('@')[0]==='.github/workflows/deploy-cloudflare.yml'&&r.status==='completed'&&r.conclusion==='success'&&shaValid(r.head_sha)&&Number.isSafeInteger(r.id)&&r.id>0).sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id-a.id)[0];return r?{sha:r.head_sha,runId:r.id,recordedAt:r.created_at}:null}
