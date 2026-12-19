@@ -9,7 +9,7 @@ psql -X -v ON_ERROR_STOP=1 -f tests/database/ci-bootstrap.sql
 psql -X -v ON_ERROR_STOP=1 <<'SQL'
 create table public.garage_os_preflight_fixture(id int);
 grant select on public.garage_os_preflight_fixture to public;
-create function public.garage_os_preflight_fixture() returns int language sql security definer as $ select 1 $;
+create function public.garage_os_preflight_fixture() returns int language sql security definer as 'select 1';
 SQL
 psql -X -qAt -v ON_ERROR_STOP=1 -f supabase/production-read-only-preflight-v344.sql > /tmp/garage-os-preflight-empty.json
 node - <<'JS'

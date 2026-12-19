@@ -12,6 +12,7 @@ import './quality-pass.css';
 import './premium-v2.css';
 import './navigation-system.css';
 import './staff-shell.css';
+import './home-mot.css';
 import SiteChrome from './site-chrome';
 import PwaRegister from './pwa-register';
 import type {Metadata,Viewport} from 'next';
