@@ -1,18 +1,19 @@
 import type {GaragePermission} from './garage-os';
 
-// All private dashboard routes use this registry. Unknown routes fail closed.
+// Exact route registry; unknown paths and malformed document links fail closed.
 const routes:Record<string,GaragePermission[]> = {
- dashboard:['dashboard'], bookings:['workshop'], schedule:['workshop'], jobs:['workshop'],
- 'check-in':['workshop'], 'health-check':['workshop'], customers:['customers'],
- sales:['sales'], stock:['stock'], 'demo-stock':['stock','settings'],
- finance:['finance'], parts:['parts'], purchasing:['purchasing'],
- costing:['workshop','finance'], performance:['performance'], reminders:['follow_up'],
- notifications:['dashboard'], settings:['settings'], services:['settings'], team:['team']
+ '/dashboard':['dashboard'], '/dashboard/bookings':['workshop'], '/dashboard/schedule':['workshop'], '/dashboard/jobs':['workshop'],
+ '/dashboard/check-in':['workshop'], '/dashboard/health-check':['workshop'], '/dashboard/customers':['customers'],
+ '/dashboard/sales':['sales'], '/dashboard/stock':['stock'], '/dashboard/demo-stock':['stock','settings'],
+ '/dashboard/finance':['finance'], '/dashboard/finance/approved-repairs':['finance'],
+ '/dashboard/finance/payments':['finance'], '/dashboard/finance/job-billing':['finance','workshop'],
+ '/dashboard/parts':['parts'], '/dashboard/purchasing':['purchasing'], '/dashboard/purchasing/orders':['purchasing'],
+ '/dashboard/costing':['workshop','finance'], '/dashboard/performance':['performance'], '/dashboard/reminders':['follow_up'],
+ '/dashboard/notifications':['dashboard'], '/dashboard/settings':['settings'], '/dashboard/services':['settings'], '/dashboard/team':['team']
 };
 export function dashboardPermissions(path:string):GaragePermission[]|null{
- const p=path.split('/').filter(Boolean);
- if(p[0]!=='dashboard')return null;
- if(p.length===1)return routes.dashboard;
- if(p[1]==='finance'&&p[2]==='job-billing')return ['finance','workshop'];
- return routes[p[1]]||null;
+ const clean=path.replace(/\/$/,'');
+ if(Object.hasOwn(routes,clean))return routes[clean];
+ if(/^\/dashboard\/finance\/document\/(?:quote|invoice)\/[^/?#]+$/.test(clean))return ['finance'];
+ return null;
 }

@@ -1,0 +1,69 @@
+-- Build 346: candidate for isolated validation only. Not a production migration.
+begin;
+-- Existing private security-definer lookups are necessary to avoid recursive RLS.
+create or replace function private.garage_role(target_garage uuid)
+returns text language sql stable security definer set search_path='' as $body$
+ select gm.role from public.garage_memberships gm join public.garages g on g.id=gm.garage_id
+ where gm.garage_id=target_garage and gm.user_id=(select auth.uid()) and gm.active
+ and g.status in ('active','trial') limit 1
+$body$;
+create or replace function private.is_garage_member(target_garage uuid)
+returns boolean language sql stable security definer set search_path='' as $body$
+ select private.garage_role(target_garage) is not null
+$body$;
+create or replace function private.is_garage_manager(target_garage uuid)
+returns boolean language sql stable security definer set search_path='' as $body$
+ select coalesce(private.garage_role(target_garage) in ('owner','manager'),false)
+$body$;
+create or replace function private.active_garage_id()
+returns uuid language sql stable security definer set search_path='' as $body$
+ select case
+ when exists(select 1 from public.garage_user_preferences p where p.user_id=(select auth.uid()) and p.active_garage_id is not null)
+ then (select p.active_garage_id from public.garage_user_preferences p where p.user_id=(select auth.uid()) and private.is_garage_member(p.active_garage_id))
+ else (select gm.garage_id from public.garage_memberships gm join public.garages g on g.id=gm.garage_id
+       where gm.user_id=(select auth.uid()) and gm.active and g.status in ('active','trial')
+       order by gm.created_at,gm.garage_id limit 1)
+ end
+$body$;
+create or replace function private.has_garage_permission(target_garage uuid, permission_name text)
+returns boolean language sql stable security definer set search_path='' as $body$
+ select coalesce(case private.garage_role(target_garage)
+ when 'owner' then permission_name = any(array['dashboard','workshop','customers','sales','stock','finance','parts','purchasing','follow_up','performance','settings','team'])
+ when 'manager' then permission_name = any(array['dashboard','workshop','customers','sales','stock','finance','parts','purchasing','follow_up','performance','settings','team'])
+ when 'service_advisor' then permission_name = any(array['dashboard','workshop','customers','finance','parts','purchasing','follow_up'])
+ when 'technician' then permission_name = any(array['dashboard','workshop','customers','parts'])
+ when 'sales' then permission_name = any(array['dashboard','customers','sales','stock','follow_up'])
+ when 'staff' then permission_name = any(array['dashboard','workshop','customers','parts','follow_up'])
+ when 'viewer' then permission_name = 'dashboard'
+ else false end,false)
+$body$;
+create or replace function public.is_staff()
+returns boolean language sql stable security invoker set search_path='' as $body$
+ select case when (select auth.uid()) is null then false else private.active_garage_id() is not null end
+$body$;
+-- Settings remain editable by authorised managers; contract fields are not browser-writable.
+revoke update on public.garages from public,anon,authenticated;
+grant update (name,legal_name,tagline,phone,email,address_line_1,address_line_2,town,postcode,country,
+ website,facebook_url,logo_url,primary_color,accent_color,timezone,currency,public_showroom,
+ public_booking,customer_portal,vehicle_sourcing,part_exchange,feature_flags) on public.garages to authenticated;
+drop policy if exists "authenticated create trial garage" on public.garages;
+create policy "authenticated create trial garage" on public.garages for insert to authenticated
+with check (created_by=(select auth.uid()) and status='trial' and plan in ('professional','premium')
+ and not public_showroom and not public_booking and not customer_portal and not vehicle_sourcing and not part_exchange);
+-- Defense in depth if inherited or old column grants still exist.
+create or replace function private.protect_garage_contract()
+returns trigger language plpgsql security invoker set search_path='' as $body$
+begin
+ if current_user in ('anon','authenticated') and
+ (new.id is distinct from old.id or new.created_by is distinct from old.created_by
+  or new.slug is distinct from old.slug or new.status is distinct from old.status
+  or new.plan is distinct from old.plan or new.trial_ends_at is distinct from old.trial_ends_at)
+ then raise insufficient_privilege using message='Commercial lifecycle changes require platform review'; end if;
+ return new;
+end
+$body$;
+revoke all on function private.protect_garage_contract() from public,anon,authenticated;
+drop trigger if exists protect_garage_contract on public.garages;
+create trigger protect_garage_contract before update on public.garages
+for each row execute function private.protect_garage_contract();
+commit;

@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const ts=require('typescript');
 function load(file,context={}){const exp={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../'+file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:exp,...context});return exp}
 const stored=new Map([['garage-os-active-garage','wrong']]);
-const {getActiveStaffGarage,resolveWorkspace,workspaceCan,setActiveStaffGarage}=load('lib/garage-os.ts',{window:{localStorage:{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)}}});
+const {getActiveStaffGarage,resolveWorkspace,workspaceCan,setActiveStaffGarage,roleCan}=load('lib/garage-os.ts',{window:{localStorage:{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)}}});
 const {dashboardPermissions}=load('lib/dashboard-access.ts');
 const membership=(id,role='owner',status='active')=>({garage_id:id,role,active:true,garages:{id,name:id,status}});
 function db(opts={}){
@@ -20,3 +20,5 @@ test('legacy fallback requires both tables absent, not denied, missing column or
 test('workspace switching requires server confirmation',async()=>{assert.equal((await setActiveStaffGarage(db({active:'a'}),'b')).ok,false);assert.equal((await setActiveStaffGarage(db({active:'b'}),'b')).ok,true)});
 test('route registry covers finance documents, inspections and nested billing',()=>{assert.equal(dashboardPermissions('/dashboard/finance/document/invoice/x')[0],'finance');assert.equal(dashboardPermissions('/dashboard/health-check')[0],'workshop');assert.deepEqual(Array.from(dashboardPermissions('/dashboard/finance/job-billing')),['finance','workshop']);assert.equal(dashboardPermissions('/dashboard/unknown'),null)});
 test('commercial foundation has no malformed single-dollar delimiters',()=>{const sql=fs.readFileSync(path.join(__dirname,'../supabase/garage-os-commercial-foundation.sql'),'utf8');assert.doesNotMatch(sql,/^\s*(?:as|do)\s+\$\s*$|^\s*(?:end\s+)?\$;\s*$/im)});
+
+test('unknown routes, prototype names, extra segments and malformed document types fail closed',()=>{for(const p of ['/dashboard/toString','/dashboard/jobs/unknown','/dashboard/purchasing/orders/other','/dashboard/finance/document/other/id','/dashboard/finance/document/invoice','/dashboard/finance/job-billing/extra'])assert.equal(dashboardPermissions(p),null,p);assert.equal(dashboardPermissions('/dashboard/purchasing/orders')[0],'purchasing');assert.equal(dashboardPermissions('/dashboard/finance/document/quote/id')[0],'finance');assert.equal(roleCan('toString','workshop'),false);assert.equal(roleCan('owner','unknown'),false)});

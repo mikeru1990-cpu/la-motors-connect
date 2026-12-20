@@ -98,7 +98,7 @@ const rolePermissions:Record<GarageRole,GaragePermission[]>={
 };
 
 export function roleCan(role:GarageRole|undefined|null,permission:GaragePermission){
- if(!role)return false;
+ if(!role||!Object.hasOwn(rolePermissions,role))return false;
  return rolePermissions[role]?.includes(permission)||false;
 }
 
