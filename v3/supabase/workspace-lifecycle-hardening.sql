@@ -66,4 +66,31 @@ revoke all on function private.protect_garage_contract() from public,anon,authen
 drop trigger if exists protect_garage_contract on public.garages;
 create trigger protect_garage_contract before update on public.garages
 for each row execute function private.protect_garage_contract();
+
+-- Build 348: restrict direct staff management; preserve existing invitee acceptance flow.
+drop policy if exists "managers insert memberships" on public.garage_memberships;
+drop policy if exists "managers delete memberships" on public.garage_memberships;
+drop policy if exists "managers update memberships" on public.garage_memberships;
+create policy "managers update memberships" on public.garage_memberships for update to authenticated
+using (garage_id=private.active_garage_id() and role<>'owner' and
+ (private.garage_role(garage_id)='owner' or (private.garage_role(garage_id)='manager' and role<>'manager')))
+with check (garage_id=private.active_garage_id() and role<>'owner' and
+ (private.garage_role(garage_id)='owner' or (private.garage_role(garage_id)='manager' and role<>'manager')));
+revoke update on public.garage_memberships from public,anon,authenticated;
+grant update(role,active,display_name,job_title) on public.garage_memberships to authenticated;
+revoke delete on public.garage_memberships from public,anon,authenticated;
+drop policy if exists "managers manage garage invites" on public.garage_invites;
+create policy "managers read garage invites" on public.garage_invites for select to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
+create policy "managers create garage invites" on public.garage_invites for insert to authenticated
+with check (garage_id=private.active_garage_id() and invited_by=(select auth.uid()) and status='pending'
+ and expires_at>now() and role<>'owner' and
+ (private.garage_role(garage_id)='owner' or (private.garage_role(garage_id)='manager' and role<>'manager')));
+create policy "managers revoke garage invites" on public.garage_invites for update to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id) and status='pending')
+with check (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id) and status='revoked');
+revoke update on public.garage_invites from public,anon,authenticated;
+grant update(status,accepted_by,accepted_at) on public.garage_invites to authenticated;
+revoke delete on public.garage_invites from public,anon,authenticated;
+
 commit;
