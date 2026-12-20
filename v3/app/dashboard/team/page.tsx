@@ -2,7 +2,7 @@
 import {FormEvent,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {getBrowserSupabase} from '../../../lib/supabase-browser';
-import {getPrimaryStaffGarage,type GarageMembership,type GarageProfile,type GarageRole} from '../../../lib/garage-os';
+import {getActiveStaffGarage,type GarageMembership,type GarageProfile,type GarageRole} from '../../../lib/garage-os';
 
 type Member=GarageMembership&{id?:string;user_id:string;email:string|null;display_name:string|null;job_title:string|null;created_at?:string;updated_at?:string};
 type Invite={id:string;garage_id:string;email:string;role:GarageRole;token:string;status:string;expires_at:string;created_at:string};
@@ -14,32 +14,34 @@ export default function TeamPage(){
  const supabase=useMemo(()=>getBrowserSupabase(),[]);
  const[ready,setReady]=useState(false),[staff,setStaff]=useState(false),[garage,setGarage]=useState<GarageProfile|null>(null),[membership,setMembership]=useState<GarageMembership|null>(null),[members,setMembers]=useState<Member[]>([]),[invites,setInvites]=useState<Invite[]>([]),[foundation,setFoundation]=useState(true),[message,setMessage]=useState(''),[error,setError]=useState(''),[email,setEmail]=useState(''),[role,setRole]=useState<GarageRole>('staff'),[busy,setBusy]=useState(''),[lastInvite,setLastInvite]=useState('');
  const canManage=membership?.role==='owner'||membership?.role==='manager';
+ const assignable=roles.filter(r=>r[0]!=='owner'&&(membership?.role==='owner'||r[0]!=='manager'));
+ const canEdit=(m:Member)=>canManage&&m.role!=='owner'&&(membership?.role==='owner'||m.role!=='manager');
 
  useEffect(()=>{(async()=>{if(!supabase){setReady(true);return}const{data:{session}}=await supabase.auth.getSession();if(!session){setReady(true);return}const{data:isStaff}=await supabase.rpc('is_staff');setStaff(!!isStaff);if(isStaff)await load();setReady(true)})()},[supabase]);
 
  async function load(){
   if(!supabase)return;setMessage('');setError('');setLastInvite('');
-  const base=await getPrimaryStaffGarage(supabase);
+  const base=await getActiveStaffGarage(supabase);
   if(base.error){const m=base.error.message||'';if(base.error.code==='42P01'||/garage_memberships|garages/i.test(m)){setFoundation(false);return}setError(m);return}
-  setFoundation(true);setGarage(base.garage);setMembership(base.membership);if(!base.garage)return;
+  setFoundation(true);setGarage(base.garage);setMembership(base.membership);if(!base.garage||!['owner','manager'].includes(base.membership?.role||'')){setGarage(null);setMembers([]);setInvites([]);return;}
   const[membersResult,invitesResult]=await Promise.all([
    supabase.from('garage_memberships').select('id,garage_id,user_id,email,display_name,job_title,role,active,created_at,updated_at').eq('garage_id',base.garage.id).order('created_at',{ascending:true}),
    supabase.from('garage_invites').select('id,garage_id,email,role,token,status,expires_at,created_at').eq('garage_id',base.garage.id).eq('status','pending').order('created_at',{ascending:false})
   ]);
   if(membersResult.error){setError(membersResult.error.message);return}setMembers((membersResult.data||[]) as Member[]);
-  if(!invitesResult.error)setInvites((invitesResult.data||[]) as Invite[]);
+  if(invitesResult.error){setInvites([]);setError(invitesResult.error.message)}else setInvites((invitesResult.data||[]) as Invite[]);
  }
 
  async function invite(e:FormEvent){
-  e.preventDefault();if(!supabase||!garage||!canManage)return;setBusy('invite');setMessage('');setError('');
+  e.preventDefault();if(!supabase||!garage||!canManage||!assignable.some(r=>r[0]===role))return;setBusy('invite');setMessage('');setError('');
   const{data:{user}}=await supabase.auth.getUser();if(!user){setBusy('');return setError('Your staff session has expired.')}const clean=email.trim().toLowerCase();
   const{data,error}=await supabase.from('garage_invites').insert({garage_id:garage.id,email:clean,role,invited_by:user.id}).select('id,garage_id,email,role,token,status,expires_at,created_at').single();setBusy('');
   if(error){setError(error.message);return}const row=data as Invite;setInvites(v=>[row,...v]);const link=window.location.origin+'/join/'+row.token;setLastInvite(link);setEmail('');setMessage('Invite created. Copy the secure link and send it to '+row.email+'.');
  }
 
  async function copyInvite(link:string){try{await navigator.clipboard.writeText(link);setMessage('Invite link copied.')}catch{setError('Could not copy automatically. Press and hold the invite link to copy it.')}}
- async function revokeInvite(inv:Invite){if(!supabase||!canManage)return;setBusy(inv.id);const{error}=await supabase.from('garage_invites').update({status:'revoked'}).eq('id',inv.id);setBusy('');if(error)return setError(error.message);setInvites(v=>v.filter(x=>x.id!==inv.id));setMessage('Invite revoked.')}
- async function updateMember(member:Member,changes:Partial<Member>){if(!supabase||!canManage)return;setBusy(member.user_id);setError('');const{error}=await supabase.from('garage_memberships').update(changes).eq('garage_id',member.garage_id).eq('user_id',member.user_id);setBusy('');if(error)return setError(error.message);setMembers(v=>v.map(x=>x.user_id===member.user_id?{...x,...changes}:x));setMessage('Team member updated.');}
+ async function revokeInvite(inv:Invite){if(!supabase||!canManage)return;setBusy(inv.id);const{error}=await supabase.from('garage_invites').update({status:'revoked'}).eq('id',inv.id).eq('garage_id',garage!.id).eq('status','pending').select('id').single();setBusy('');if(error)return setError(error.message);setInvites(v=>v.filter(x=>x.id!==inv.id));setMessage('Invite revoked.')}
+ async function updateMember(member:Member,changes:Partial<Member>){if(!supabase||!garage||!canEdit(member)||member.garage_id!==garage.id||(changes.role&&!assignable.some(r=>r[0]===changes.role)))return;setBusy(member.user_id);setError('');const{error}=await supabase.from('garage_memberships').update(changes).eq('garage_id',member.garage_id).eq('user_id',member.user_id).eq('role',member.role).eq('active',member.active).select('id').single();setBusy('');if(error)return setError(error.message);setMembers(v=>v.map(x=>x.user_id===member.user_id?{...x,...changes}:x));setMessage('Team member updated.');}
 
  if(!ready)return <main className="dashLoading">Loading team…</main>;
  if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff sign-in required</h1><p>Garage team controls are private.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
@@ -53,10 +55,10 @@ export default function TeamPage(){
    <section className="garageTeamStats"><article><small>ACTIVE TEAM</small><b>{members.filter(m=>m.active).length}</b><span>workspace members</span></article><article><small>PENDING INVITES</small><b>{invites.length}</b><span>secure links waiting</span></article><article><small>YOUR ROLE</small><b>{roleLabel(membership?.role||'staff')}</b><span>{canManage?'team management enabled':'operational access'}</span></article></section>
 
    <div className="garageTeamGrid">
-    <section className="garageTeamPanel"><div className="garageSettingsHead"><span className="premiumEyebrow">Current Team</span><h2>{members.length} member{members.length===1?'':'s'}</h2></div><div className="garageMemberList">{members.map(m=><article key={m.user_id} className={!m.active?'inactive':''}><div className="garageMemberIdentity"><i>{(m.display_name||m.email||'?').slice(0,1).toUpperCase()}</i><div><b>{m.display_name||m.email||'Staff member'}</b><span>{m.email||m.user_id}</span>{m.job_title&&<small>{m.job_title}</small>}</div></div><div className="garageMemberControls"><label>ROLE<select disabled={!canManage||busy===m.user_id} value={m.role} onChange={e=>updateMember(m,{role:e.target.value as GarageRole})}>{roles.map(r=><option key={r[0]} value={r[0]}>{r[1]}</option>)}</select></label><label className="garageActiveToggle"><input disabled={!canManage||busy===m.user_id} type="checkbox" checked={m.active} onChange={e=>updateMember(m,{active:e.target.checked})}/><span>{m.active?'Active':'Disabled'}</span></label></div></article>)}</div></section>
+    <section className="garageTeamPanel"><div className="garageSettingsHead"><span className="premiumEyebrow">Current Team</span><h2>{members.length} member{members.length===1?'':'s'}</h2></div><div className="garageMemberList">{members.map(m=><article key={m.user_id} className={!m.active?'inactive':''}><div className="garageMemberIdentity"><i>{(m.display_name||m.email||'?').slice(0,1).toUpperCase()}</i><div><b>{m.display_name||m.email||'Staff member'}</b><span>{m.email||m.user_id}</span>{m.job_title&&<small>{m.job_title}</small>}</div></div><div className="garageMemberControls"><label>ROLE<select disabled={!canEdit(m)||!!busy} value={m.role} onChange={e=>updateMember(m,{role:e.target.value as GarageRole})}>{(canEdit(m)?assignable:roles.filter(r=>r[0]===m.role)).map(r=><option key={r[0]} value={r[0]}>{r[1]}</option>)}</select></label><label className="garageActiveToggle"><input disabled={!canEdit(m)||!!busy} type="checkbox" checked={m.active} onChange={e=>updateMember(m,{active:e.target.checked})}/><span>{m.active?'Active':'Disabled'}</span></label></div></article>)}</div></section>
 
     <aside className="garageTeamSide">
-     <form className="garageInvitePanel" onSubmit={invite}><span className="premiumEyebrow">Invite Staff</span><h2>Create secure invite link</h2><p>The invited person signs in or creates their own account, then the link connects that account to {garage.name}. No password is shared.</p><label>EMAIL<input disabled={!canManage} required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="staff@example.com"/></label><label>ROLE<select disabled={!canManage} value={role} onChange={e=>setRole(e.target.value as GarageRole)}>{roles.map(r=><option key={r[0]} value={r[0]}>{r[1]} — {r[2]}</option>)}</select></label><button disabled={!canManage||busy==='invite'}>{busy==='invite'?'Creating…':'Create Invite Link'}</button>{!canManage&&<small>Only an Owner or Manager can invite staff.</small>}</form>
+     <form className="garageInvitePanel" onSubmit={invite}><span className="premiumEyebrow">Invite Staff</span><h2>Create secure invite link</h2><p>The invited person signs in or creates their own account, then the link connects that account to {garage.name}. No password is shared.</p><label>EMAIL<input disabled={!canManage} required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="staff@example.com"/></label><label>ROLE<select disabled={!canManage} value={role} onChange={e=>setRole(e.target.value as GarageRole)}>{assignable.map(r=><option key={r[0]} value={r[0]}>{r[1]} — {r[2]}</option>)}</select></label><button disabled={!canManage||busy==='invite'}>{busy==='invite'?'Creating…':'Create Invite Link'}</button>{!canManage&&<small>Only an Owner or Manager can invite staff.</small>}</form>
      {lastInvite&&<section className="garageInviteResult"><small>NEW INVITE LINK</small><code>{lastInvite}</code><button onClick={()=>copyInvite(lastInvite)}>Copy Link</button></section>}
      <section className="garagePendingPanel"><span className="premiumEyebrow">Pending</span><h2>Invites</h2>{invites.length===0?<p>No pending invites.</p>:invites.map(inv=>{const link=typeof window!=='undefined'?window.location.origin+'/join/'+inv.token:'/join/'+inv.token;return <article key={inv.id}><div><b>{inv.email}</b><span>{roleLabel(inv.role)} · expires {expires(inv.expires_at)}</span></div><div><button onClick={()=>copyInvite(link)}>Copy</button>{canManage&&<button disabled={busy===inv.id} onClick={()=>revokeInvite(inv)}>Revoke</button>}</div></article>})}</section>
     </aside>
