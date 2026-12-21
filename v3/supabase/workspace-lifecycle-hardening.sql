@@ -93,4 +93,32 @@ revoke update on public.garage_invites from public,anon,authenticated;
 grant update(status,accepted_by,accepted_at) on public.garage_invites to authenticated;
 revoke delete on public.garage_invites from public,anon,authenticated;
 
+
+-- Build 349: atomic, verified-email invitation acceptance.
+drop policy if exists "invitee joins garage" on public.garage_memberships;
+drop policy if exists "invitee accept own invite" on public.garage_invites;
+create or replace function public.accept_garage_invite(target_token uuid)
+returns uuid language plpgsql security definer set search_path='' as $fn$
+declare i public.garage_invites%rowtype; u auth.users%rowtype;
+begin
+ select * into u from auth.users where id=auth.uid() and email_confirmed_at is not null;
+ if not found then raise insufficient_privilege using message='Verified account required'; end if;
+ select * into i from public.garage_invites where token=target_token for update;
+ if not found or i.status<>'pending' or i.expires_at<=now() or lower(i.email) is distinct from lower(u.email)
+ or i.role='owner' or not exists(select 1 from public.garages where id=i.garage_id and status in ('active','trial'))
+ then raise insufficient_privilege using message='Invitation unavailable'; end if;
+ if not (private.garage_role(i.garage_id) is null) or exists(select 1 from public.garage_memberships where garage_id=i.garage_id and user_id=u.id)
+ then raise insufficient_privilege using message='Existing membership requires manager review'; end if;
+ if not exists(select 1 from public.garage_memberships where garage_id=i.garage_id and user_id=i.invited_by and active and (role='owner' or (role='manager' and i.role<>'manager')))
+ then raise insufficient_privilege using message='Invitation issuer no longer authorised'; end if;
+ insert into public.garage_memberships(garage_id,user_id,email,display_name,role,active)
+ values(i.garage_id,u.id,u.email,split_part(u.email,'@',1),i.role,true);
+ update public.garage_invites set status='accepted',accepted_by=u.id,accepted_at=now() where id=i.id;
+ return i.garage_id;
+end
+$fn$;
+-- Existing trigger permits only matching invitee acceptance; verified email is checked above.
+revoke all on function public.accept_garage_invite(uuid) from public,anon;
+grant execute on function public.accept_garage_invite(uuid) to authenticated;
+
 commit;

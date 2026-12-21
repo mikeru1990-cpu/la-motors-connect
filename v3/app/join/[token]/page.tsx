@@ -16,7 +16,7 @@ export default function JoinGarage(){
 
  async function loadInvite(current:any){
   if(!supabase||!token)return;setError('');
-  const{data,error}=await supabase.from('garage_invites').select('id,garage_id,email,role,status,expires_at,garages(name,slug)').eq('token',token).maybeSingle();
+  const{data,error}=await supabase.from('garage_invites').select('id,garage_id,email,role,status,expires_at,garages(name,slug)').eq('token',token).eq('status','pending').gt('expires_at',new Date().toISOString()).maybeSingle();
   if(error){if(error.code==='42P01'||/garage_invites/i.test(error.message)){setFoundation(false);setReady(true);return}setError(error.message);setReady(true);return}
   setFoundation(true);setInvite((data||null) as Invite|null);if(data)setEmail(data.email||current?.user?.email||'');setReady(true);
  }
@@ -27,11 +27,8 @@ export default function JoinGarage(){
 
  async function accept(){
   if(!supabase||!session?.user||!invite)return;setBusy(true);setError('');setMessage('');
-  const user=session.user;const display=(user.user_metadata?.name||user.email?.split('@')[0]||'Staff').trim();
-  const{error:memberError}=await supabase.from('garage_memberships').insert({garage_id:invite.garage_id,user_id:user.id,email:user.email||invite.email,display_name:display,role:invite.role,active:true});
-  if(memberError&&memberError.code!=='23505'){setBusy(false);setError(memberError.message);return}
-  const{error:inviteError}=await supabase.from('garage_invites').update({status:'accepted',accepted_by:user.id,accepted_at:new Date().toISOString()}).eq('id',invite.id);setBusy(false);
-  if(inviteError){setError('Your garage access was created, but the invite could not be closed automatically. You can still open the staff dashboard.');setJoined(true);return}
+  const{error:inviteError}=await supabase.rpc('accept_garage_invite',{target_token:token});setBusy(false);
+  if(inviteError){setError(inviteError.message);return}
   setJoined(true);setMessage('You have joined '+garageName(invite.garages)+'.');
  }
 
