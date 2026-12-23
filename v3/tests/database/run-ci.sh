@@ -69,3 +69,5 @@ psql -X -v ON_ERROR_STOP=1 -f tests/database/platform-lifecycle.sql
 psql -X -v ON_ERROR_STOP=1 -f tests/database/platform-subscriptions.sql
 
 psql -X -v ON_ERROR_STOP=1 -f tests/database/workspace-lifecycle.sql
+
+psql -X -v ON_ERROR_STOP=1 -f tests/database/staff-invitations.sql
