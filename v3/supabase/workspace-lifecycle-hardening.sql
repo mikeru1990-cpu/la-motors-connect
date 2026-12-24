@@ -121,4 +121,49 @@ $fn$;
 revoke all on function public.accept_garage_invite(uuid) from public,anon;
 grant execute on function public.accept_garage_invite(uuid) to authenticated;
 
+
+-- Build 354: append-only tenant security history, excluding invitation secrets.
+create table if not exists public.garage_security_events (
+ id uuid primary key default gen_random_uuid(),
+ garage_id uuid not null references public.garages(id),
+ actor_id uuid,
+ subject_id uuid not null,
+ event_type text not null check(event_type in ('membership_created','membership_changed','invite_created','invite_changed')),
+ previous_state jsonb,
+ new_state jsonb not null,
+ occurred_at timestamptz not null default now()
+);
+create index if not exists garage_security_events_recent on public.garage_security_events(garage_id,occurred_at desc);
+alter table public.garage_security_events enable row level security;
+revoke all on public.garage_security_events from public,anon,authenticated;
+grant select on public.garage_security_events to authenticated;
+drop policy if exists "managers read security history" on public.garage_security_events;
+create policy "managers read security history" on public.garage_security_events for select to authenticated
+using (garage_id=private.active_garage_id() and private.is_garage_manager(garage_id));
+create or replace function private.record_garage_security_event()
+returns trigger language plpgsql security definer set search_path='' as $fn$
+declare before_state jsonb; after_state jsonb; kind text;
+begin
+ if tg_table_name='garage_memberships' then
+   after_state=jsonb_build_object('role',new.role,'active',new.active);
+   if tg_op='UPDATE' then before_state=jsonb_build_object('role',old.role,'active',old.active);end if;
+   kind=case when tg_op='INSERT' then 'membership_created' else 'membership_changed' end;
+ else
+   after_state=jsonb_build_object('role',new.role,'status',new.status);
+   if tg_op='UPDATE' then before_state=jsonb_build_object('role',old.role,'status',old.status);end if;
+   kind=case when tg_op='INSERT' then 'invite_created' else 'invite_changed' end;
+ end if;
+ if before_state is distinct from after_state then
+   insert into public.garage_security_events(garage_id,actor_id,subject_id,event_type,previous_state,new_state)
+   values(new.garage_id,auth.uid(),new.id,kind,before_state,after_state);
+ end if;
+ return new;
+end
+$fn$;
+revoke all on function private.record_garage_security_event() from public,anon,authenticated;
+drop trigger if exists record_security_membership on public.garage_memberships;
+create trigger record_security_membership after insert or update on public.garage_memberships for each row execute function private.record_garage_security_event();
+drop trigger if exists record_security_invite on public.garage_invites;
+create trigger record_security_invite after insert or update on public.garage_invites for each row execute function private.record_garage_security_event();
+
 commit;

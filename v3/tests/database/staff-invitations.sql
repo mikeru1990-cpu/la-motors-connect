@@ -34,4 +34,13 @@ do $$begin
  if (select count(*) from public.garage_memberships where garage_id='17000000-0000-0000-0000-000000000001' and user_id='27000000-0000-0000-0000-000000000002' and role='technician' and active)<>1 then raise exception 'Membership missing';end if;
  if not exists(select 1 from public.garage_invites where token='37000000-0000-0000-0000-000000000001' and status='accepted' and accepted_by='27000000-0000-0000-0000-000000000002') then raise exception 'Invite not closed';end if;
 end$$;
+do $begin
+ if not exists(select 1 from public.garage_security_events where garage_id='17000000-0000-0000-0000-000000000001' and event_type='invite_changed' and new_state->>'status'='accepted' and actor_id='27000000-0000-0000-0000-000000000002') then raise exception 'Missing invitation acceptance audit';end if;
+end$;
+set local role authenticated;
+do $begin
+ if exists(select 1 from public.garage_security_events) then raise exception 'Technician read security history';end if;
+ begin delete from public.garage_security_events;raise exception 'Audit deletion permitted';exception when insufficient_privilege then null;end;
+end$;
+reset role;
 rollback;
