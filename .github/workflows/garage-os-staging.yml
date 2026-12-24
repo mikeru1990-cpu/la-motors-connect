@@ -74,7 +74,19 @@ jobs:
           code=$(curl --silent --show-error -o /tmp/staging-booking.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$url/api/bookings")
           test "$code" = 503
           grep -q 'No booking has been sent or saved' /tmp/staging-booking.json
-          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 5 --max-time 20 "$url/api/release?revision=$GITHUB_SHA" > /tmp/staging-release.json
-          node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/staging-release.json','utf8')); if(r.environment!=='staging'||r.sha!==process.env.GITHUB_SHA||r.run!==process.env.GITHUB_RUN_ID||r.database!=='intentionally disconnected')throw Error('Remote release identity mismatch')"
+          # HTTP 200 alone does not prove that the new revision has propagated.
+          verified=0
+          for attempt in $(seq 1 24); do
+            if curl --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "$url/api/release?revision=$GITHUB_SHA&run=$GITHUB_RUN_ID&attempt=$attempt" > /tmp/staging-release.json && node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/staging-release.json','utf8')); console.log(JSON.stringify({environment:r.environment,sha:r.sha,run:r.run,database:r.database})); if(r.environment!=='staging'||r.sha!==process.env.GITHUB_SHA||r.run!==process.env.GITHUB_RUN_ID||r.database!=='intentionally disconnected')process.exit(1)"; then
+              verified=1
+              break
+            fi
+            sleep 5
+          done
+          test "$verified" = 1
+          # Recheck safety against the verified deployment.
+          code=$(curl --silent --show-error --max-time 20 -o /tmp/staging-booking.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$url/api/bookings")
+          test "$code" = 503
+          grep -q 'No booking has been sent or saved' /tmp/staging-booking.json
           PREVIEW_BASE_URL="$url" node tests/browser/staging-smoke.cjs
           printf '## Verified isolated staging preview\n%s\n' "$url/" >> "$GITHUB_STEP_SUMMARY"
