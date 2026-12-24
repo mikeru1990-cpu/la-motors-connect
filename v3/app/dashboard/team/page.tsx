@@ -20,13 +20,13 @@ export default function TeamPage(){
  useEffect(()=>{(async()=>{if(!supabase){setReady(true);return}const{data:{session}}=await supabase.auth.getSession();if(!session){setReady(true);return}const{data:isStaff}=await supabase.rpc('is_staff');setStaff(!!isStaff);if(isStaff)await load();setReady(true)})()},[supabase]);
 
  async function load(){
-  if(!supabase)return;setMessage('');setError('');setLastInvite('');
+  if(!supabase)return;setGarage(null);setMembership(null);setMembers([]);setInvites([]);setMessage('');setError('');setLastInvite('');
   const base=await getActiveStaffGarage(supabase);
   if(base.error){const m=base.error.message||'';if(base.error.code==='42P01'||/garage_memberships|garages/i.test(m)){setFoundation(false);return}setError(m);return}
   setFoundation(true);setGarage(base.garage);setMembership(base.membership);if(!base.garage||!['owner','manager'].includes(base.membership?.role||'')){setGarage(null);setMembers([]);setInvites([]);return;}
   const[membersResult,invitesResult]=await Promise.all([
    supabase.from('garage_memberships').select('id,garage_id,user_id,email,display_name,job_title,role,active,created_at,updated_at').eq('garage_id',base.garage.id).order('created_at',{ascending:true}),
-   supabase.from('garage_invites').select('id,garage_id,email,role,token,status,expires_at,created_at').eq('garage_id',base.garage.id).eq('status','pending').order('created_at',{ascending:false})
+   supabase.from('garage_invites').select('id,garage_id,email,role,token,status,expires_at,created_at').eq('garage_id',base.garage.id).eq('status','pending').gt('expires_at',new Date().toISOString()).order('created_at',{ascending:false})
   ]);
   if(membersResult.error){setError(membersResult.error.message);return}setMembers((membersResult.data||[]) as Member[]);
   if(invitesResult.error){setInvites([]);setError(invitesResult.error.message)}else setInvites((invitesResult.data||[]) as Invite[]);
@@ -41,7 +41,7 @@ export default function TeamPage(){
 
  async function copyInvite(link:string){try{await navigator.clipboard.writeText(link);setMessage('Invite link copied.')}catch{setError('Could not copy automatically. Press and hold the invite link to copy it.')}}
  async function revokeInvite(inv:Invite){if(!supabase||!canManage)return;setBusy(inv.id);const{error}=await supabase.from('garage_invites').update({status:'revoked'}).eq('id',inv.id).eq('garage_id',garage!.id).eq('status','pending').select('id').single();setBusy('');if(error)return setError(error.message);setInvites(v=>v.filter(x=>x.id!==inv.id));setMessage('Invite revoked.')}
- async function updateMember(member:Member,changes:Partial<Member>){if(!supabase||!garage||!canEdit(member)||member.garage_id!==garage.id||(changes.role&&!assignable.some(r=>r[0]===changes.role)))return;setBusy(member.user_id);setError('');const{error}=await supabase.from('garage_memberships').update(changes).eq('garage_id',member.garage_id).eq('user_id',member.user_id).eq('role',member.role).eq('active',member.active).select('id').single();setBusy('');if(error)return setError(error.message);setMembers(v=>v.map(x=>x.user_id===member.user_id?{...x,...changes}:x));setMessage('Team member updated.');}
+ async function updateMember(member:Member,changes:Partial<Member>){if(!supabase||!garage||!canEdit(member)||member.garage_id!==garage.id||(changes.role&&!assignable.some(r=>r[0]===changes.role)))return;if(changes.active!==undefined&&!window.confirm(changes.active?'Restore access for this staff member?':'Remove access to this garage? Historical records will be retained.'))return;setBusy(member.user_id);setError('');const{error}=await supabase.from('garage_memberships').update(changes).eq('garage_id',member.garage_id).eq('user_id',member.user_id).eq('role',member.role).eq('active',member.active).select('id').single();setBusy('');if(error)return setError(error.message);setMembers(v=>v.map(x=>x.user_id===member.user_id?{...x,...changes}:x));setMessage(changes.active===false?'Garage access removed. Historical records retained.':changes.active===true?'Garage access restored.':'Team member updated.');}
 
  if(!ready)return <main className="dashLoading">Loading team…</main>;
  if(!staff)return <main className="dashLogin"><div className="customerCard"><h1>Staff sign-in required</h1><p>Garage team controls are private.</p><Link className="customerPrimary" href="/dashboard">Staff Login</Link></div></main>;
