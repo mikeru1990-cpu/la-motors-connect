@@ -27,6 +27,7 @@ do $test$ begin
  if private.has_garage_permission('16000000-0000-0000-0000-000000000001','invented_permission') then raise exception 'Unknown permission unexpectedly allowed';end if;
  update public.garages set tagline='Synthetic updated tagline' where id='16000000-0000-0000-0000-000000000001';
  if not found then raise exception 'Owner cannot edit allowed business settings';end if;
+ begin update public.garages set feature_flags='{"finance":true,"job_costing":true}'::jsonb where id='16000000-0000-0000-0000-000000000001';raise exception 'Owner changed commercial feature flags';exception when insufficient_privilege then null;end;
  begin update public.garages set plan='enterprise' where id='16000000-0000-0000-0000-000000000001';raise exception 'Owner changed contract plan';exception when insufficient_privilege then null;end;
  begin update public.garages set status='suspended' where id='16000000-0000-0000-0000-000000000001';raise exception 'Owner changed lifecycle';exception when insufficient_privilege then null;end;
  begin update public.garages set trial_ends_at=now()+interval '1 year' where id='16000000-0000-0000-0000-000000000001';raise exception 'Owner changed trial expiry';exception when insufficient_privilege then null;end;

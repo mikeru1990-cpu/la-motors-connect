@@ -57,7 +57,8 @@ begin
  if current_user in ('anon','authenticated') and
  (new.id is distinct from old.id or new.created_by is distinct from old.created_by
   or new.slug is distinct from old.slug or new.status is distinct from old.status
-  or new.plan is distinct from old.plan or new.trial_ends_at is distinct from old.trial_ends_at)
+  or new.plan is distinct from old.plan or new.trial_ends_at is distinct from old.trial_ends_at
+  or new.feature_flags is distinct from old.feature_flags)
  then raise insufficient_privilege using message='Commercial lifecycle changes require platform review'; end if;
  if current_user in ('anon','authenticated') and old.status='trial' and
  ((new.public_showroom and not old.public_showroom) or (new.public_booking and not old.public_booking)
