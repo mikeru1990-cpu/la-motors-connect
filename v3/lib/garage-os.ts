@@ -135,11 +135,11 @@ export async function getActiveStaffGarage(supabase:SupabaseClient<any,any,any>)
 }
 
 export type Workspace={mode:'commercial';id:string;garage:GarageProfile;role:GarageRole}|{mode:'legacy';id:null;garage:null;role:'owner'};
-export function workspaceCan(scope:Workspace|null,permission:GaragePermission){return !!scope&&roleCan(scope.role,permission)}
+export function workspaceCan(scope:Workspace|null,permission:GaragePermission){return !!scope&&roleCan(scope.role,permission)&&(scope.mode==='legacy'||featureEnabled(scope.garage,permission))}
 export async function resolveWorkspace(supabase:SupabaseClient<any,any,any>,permission:GaragePermission='dashboard'){
  const base=await getActiveStaffGarage(supabase);
  if(!base.error){
-  if(!base.garage||!base.membership||!roleCan(base.membership.role,permission))return {scope:null as Workspace|null,error:workspaceError('Your garage role does not permit this action.','WORKSPACE_DENIED')};
+  if(!base.garage||!base.membership||(!roleCan(base.membership.role,permission)||!featureEnabled(base.garage,permission)))return {scope:null as Workspace|null,error:workspaceError('Your garage role or module entitlement does not permit this action.','WORKSPACE_DENIED')};
   return {scope:{mode:'commercial',id:base.garage.id,garage:base.garage,role:base.membership.role} as Workspace,error:null};
  }
  // Only a genuinely pre-commercial installation can use the original single-garage staff flow.
