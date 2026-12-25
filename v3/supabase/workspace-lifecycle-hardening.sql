@@ -59,6 +59,11 @@ begin
   or new.slug is distinct from old.slug or new.status is distinct from old.status
   or new.plan is distinct from old.plan or new.trial_ends_at is distinct from old.trial_ends_at)
  then raise insufficient_privilege using message='Commercial lifecycle changes require platform review'; end if;
+ if current_user in ('anon','authenticated') and old.status='trial' and
+ ((new.public_showroom and not old.public_showroom) or (new.public_booking and not old.public_booking)
+ or (new.customer_portal and not old.customer_portal) or (new.vehicle_sourcing and not old.vehicle_sourcing)
+ or (new.part_exchange and not old.part_exchange))
+ then raise insufficient_privilege using message='Public activation requires platform review'; end if;
  return new;
 end
 $body$;
