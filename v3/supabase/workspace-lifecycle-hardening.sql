@@ -172,4 +172,26 @@ create trigger record_security_membership after insert or update on public.garag
 drop trigger if exists record_security_invite on public.garage_invites;
 create trigger record_security_invite after insert or update on public.garage_invites for each row execute function private.record_garage_security_event();
 
+
+-- Build 363: read-only commercial readiness review; no activation or billing.
+create or replace function private.review_trial_activation(target_garage uuid)
+returns jsonb language plpgsql security definer set search_path='' as $review$
+declare g public.garages%rowtype; owner_ready boolean; subscription_ready boolean; lifecycle_ready boolean;
+begin
+ perform private.require_platform_owner();
+ select * into g from public.garages where id=target_garage;
+ if not found then raise exception 'Garage unavailable';end if;
+ select exists(select 1 from public.garage_memberships m join auth.users u on u.id=m.user_id where m.garage_id=g.id and m.role='owner' and m.active and u.email_confirmed_at is not null) into owner_ready;
+ select exists(select 1 from private.platform_subscription_proposals p where p.garage_id=g.id and p.status='pending' and p.expected_plan=g.plan) into subscription_ready;
+ select exists(select 1 from private.platform_garage_changes c where c.garage_id=g.id and c.status='pending' and c.action='activate') into lifecycle_ready;
+ return jsonb_build_object('garage_id',g.id,'trial',g.status='trial','verified_owner',owner_ready,'subscription_proposal',subscription_ready,'activation_request',lifecycle_ready,'public_features_disabled',not(g.public_booking or g.public_showroom or g.customer_portal or g.vehicle_sourcing or g.part_exchange),'activation_performed',false);
+end
+$review$;
+create or replace function public.platform_review_trial_activation(target_garage uuid)
+returns jsonb language sql security invoker set search_path='' as $review$
+ select private.review_trial_activation(target_garage)
+$review$;
+revoke all on function private.review_trial_activation(uuid),public.platform_review_trial_activation(uuid) from public,anon,authenticated;
+grant execute on function private.review_trial_activation(uuid),public.platform_review_trial_activation(uuid) to authenticated;
+
 commit;
