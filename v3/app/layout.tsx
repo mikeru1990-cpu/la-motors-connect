@@ -1,3 +1,4 @@
+import './home-mot.css';
 import './globals.css';
 import './dashboard.css';
 import './photo.css';
