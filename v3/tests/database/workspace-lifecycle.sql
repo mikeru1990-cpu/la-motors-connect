@@ -18,10 +18,13 @@ insert into public.garage_memberships(garage_id,user_id,role) values
 insert into public.customers(garage_id,name,phone) values
  ('16000000-0000-0000-0000-000000000001','Synthetic A','07000000001'),
  ('16000000-0000-0000-0000-000000000002','Synthetic B','07000000002');
+update public.garages set feature_flags='{"finance":false}'::jsonb where id='16000000-0000-0000-0000-000000000001';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','26000000-0000-0000-0000-000000000001',true);
 select public.set_active_garage('16000000-0000-0000-0000-000000000001');
 do $test$ begin
+ if private.has_garage_permission('16000000-0000-0000-0000-000000000001','finance') then raise exception 'Disabled finance allowed';end if;
+ if not private.has_garage_permission('16000000-0000-0000-0000-000000000002','finance') then raise exception 'Other garage entitlement affected';end if;
  if not public.is_staff() or public.active_garage_id() is distinct from '16000000-0000-0000-0000-000000000001'::uuid then raise exception 'Owner workspace selection incorrect';end if;
  if (select count(*) from public.customers)<>1 then raise exception 'Selected workspace must isolate customers';end if;
  if private.has_garage_permission('16000000-0000-0000-0000-000000000001','invented_permission') then raise exception 'Unknown permission unexpectedly allowed';end if;

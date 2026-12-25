@@ -22,3 +22,15 @@ test('route registry covers finance documents, inspections and nested billing',(
 test('commercial foundation has no malformed single-dollar delimiters',()=>{const sql=fs.readFileSync(path.join(__dirname,'../supabase/garage-os-commercial-foundation.sql'),'utf8');assert.doesNotMatch(sql,/^\s*(?:as|do)\s+\$\s*$|^\s*(?:end\s+)?\$;\s*$/im)});
 
 test('unknown routes, prototype names, extra segments and malformed document types fail closed',()=>{for(const p of ['/dashboard/toString','/dashboard/jobs/unknown','/dashboard/purchasing/orders/other','/dashboard/finance/document/other/id','/dashboard/finance/document/invoice','/dashboard/finance/job-billing/extra'])assert.equal(dashboardPermissions(p),null,p);assert.equal(dashboardPermissions('/dashboard/purchasing/orders')[0],'purchasing');assert.equal(dashboardPermissions('/dashboard/finance/document/quote/id')[0],'finance');assert.equal(roleCan('toString','workshop'),false);assert.equal(roleCan('owner','unknown'),false)});
+
+test('explicit module denial applies to owner route resolution and navigation, but not other garages',async()=>{
+ const a=membership('a'),b=membership('b');a.garages.feature_flags={finance:false,customers:false};
+ const opts={memberships:[a,b],active:'a'};
+ assert.equal((await resolveWorkspace(db(opts),'finance')).scope,null);
+ const {scope}=await resolveWorkspace(db(opts),'dashboard');assert.ok(scope);
+ const nav=load('lib/dashboard-navigation.ts',{require:id=>id==='./dashboard-access'?{dashboardPermissions}:{workspaceCan}});
+ const links=nav.visibleNavigation(scope).flatMap(g=>g.items.map(i=>i.href));
+ assert.equal(links.includes('/dashboard/finance'),false);assert.equal(links.includes('/dashboard/customers'),false);
+ assert.equal(links.includes('/dashboard/jobs'),true);
+ assert.ok((await resolveWorkspace(db({...opts,active:'b'}),'finance')).scope);
+});
