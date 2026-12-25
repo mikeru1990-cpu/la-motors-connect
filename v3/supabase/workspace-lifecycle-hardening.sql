@@ -35,7 +35,7 @@ returns boolean language sql stable security definer set search_path='' as $body
  when 'sales' then permission_name = any(array['dashboard','customers','sales','stock','follow_up'])
  when 'staff' then permission_name = any(array['dashboard','workshop','customers','parts','follow_up'])
  when 'viewer' then permission_name = 'dashboard'
- else false end,false)
+ else false end,false) and coalesce((select case when jsonb_typeof(g.feature_flags->permission_name)='boolean' then (g.feature_flags->>permission_name)::boolean else true end from public.garages g where g.id=target_garage),false)
 $body$;
 create or replace function public.is_staff()
 returns boolean language sql stable security invoker set search_path='' as $body$
