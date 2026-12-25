@@ -56,6 +56,14 @@ do $test$ begin
  insert into public.garages(id,slug,name,status,plan,created_by,public_showroom,public_booking,customer_portal,vehicle_sourcing,part_exchange)
  values('16000000-0000-0000-0000-000000000003','ci-private-trial','Private test trial','trial','professional',auth.uid(),false,false,false,false,false);
  insert into public.garage_memberships(garage_id,user_id,role) values('16000000-0000-0000-0000-000000000003',auth.uid(),'owner');
+ perform public.set_active_garage('16000000-0000-0000-0000-000000000003');
+ update public.garages set tagline='Private trial branding' where id='16000000-0000-0000-0000-000000000003';
+ if not found then raise exception 'Trial owner cannot edit branding';end if;
+ begin update public.garages set public_showroom=true where id='16000000-0000-0000-0000-000000000003';raise exception 'Trial enabled public_showroom';exception when insufficient_privilege then null;end;
+ begin update public.garages set public_booking=true where id='16000000-0000-0000-0000-000000000003';raise exception 'Trial enabled public_booking';exception when insufficient_privilege then null;end;
+ begin update public.garages set customer_portal=true where id='16000000-0000-0000-0000-000000000003';raise exception 'Trial enabled customer_portal';exception when insufficient_privilege then null;end;
+ begin update public.garages set vehicle_sourcing=true where id='16000000-0000-0000-0000-000000000003';raise exception 'Trial enabled vehicle_sourcing';exception when insufficient_privilege then null;end;
+ begin update public.garages set part_exchange=true where id='16000000-0000-0000-0000-000000000003';raise exception 'Trial enabled part_exchange';exception when insufficient_privilege then null;end;
  begin update public.garages set status='active' where id='16000000-0000-0000-0000-000000000003';raise exception 'Self-service trial activated';exception when insufficient_privilege then null;end;
 end $test$;
 select set_config('request.jwt.claim.sub','26000000-0000-0000-0000-000000000001',true);
